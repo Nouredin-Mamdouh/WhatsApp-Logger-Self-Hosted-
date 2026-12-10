@@ -132,3 +132,8 @@ audio.msg-media { width: 260px; max-width: 100%; }
 .call-sub .material-symbols-rounded { font-size: 16px; }
 .call-sub .ok { color: #25d366; } .call-sub .missed { color: #ea0038; }
 .call-kind { color: var(--md-sys-color-primary); }
+
+/* Unread badge + preview sender (added) */
+.unread-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #25d366; color: #0b141a; font-size: 12px; font-weight: 600; align-items: center; justify-content: center; margin-left: 8px; flex-shrink: 0; }
+.chat-time.has-unread { color: #1daa61 !important; font-weight: 600 !important; }
+.pv-who { font-weight: 500; }

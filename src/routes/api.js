@@ -89,7 +89,10 @@ router.get('/api/chats/stream', verifyApiToken, async (req, res) => {
                 if ((data.lastActive || 0) > (grouped[phone].lastActive || 0)) {
                     grouped[phone].lastActive = data.lastActive;
                     grouped[phone].preview = data.preview || grouped[phone].preview;
+                    grouped[phone].previewFromMe = data.previewFromMe;
+                    grouped[phone].previewSender = data.previewSender;
                 }
+                grouped[phone].unread = (grouped[phone].unread || 0) + (data.unread || 0);
                 if (data.customName) grouped[phone].customName = data.customName;
             }
         });

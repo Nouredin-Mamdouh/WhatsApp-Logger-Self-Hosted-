@@ -561,6 +561,20 @@ async function startWhatsApp() {
         }
     });
 
+    // When you open a chat on your phone (or mark it unread), the phone tells linked devices
+    const applyUnread = (list) => {
+        for (const c of list || []) {
+            if (!c?.id || typeof c.unreadCount !== 'number') continue;
+            if (!chatsCache.has(c.id)) continue;
+            const cur = chatsCache.get(c.id).unread || 0;
+            const next = c.unreadCount === 0 ? 0 : c.unreadCount < 0 ? Math.max(1, cur) : c.unreadCount;
+            if (next !== cur) upsertChat(c.id, { unread: next });
+        }
+    };
+    sock.ev.on('chats.update', (list) => { try { applyUnread(list.filter(c => c.unreadCount === 0 || c.unreadCount === -1)); } catch (e) { /* ignore */ } });
+    sock.ev.on('chats.upsert', (list) => { try { applyUnread(list); } catch (e) { /* ignore */ } });
+    sock.ev.on('messaging-history.set', ({ chats }) => { try { applyUnread(chats); } catch (e) { /* ignore */ } });
+
     // Group chats report read/delivered per person here
     sock.ev.on('message-receipt.update', (updates) => {
         for (const { key, receipt } of updates || []) {
@@ -632,10 +646,15 @@ async function startWhatsApp() {
                 const senderName = isFromMe ? "Me" : (msg.pushName || "Unknown");
 
                 // Memory first, Firestore second (queued and retried if it is down)
+                const prevChat = chatsCache.get(remoteJid) || {};
                 upsertChat(remoteJid, {
                     lastActive: timestamp,
                     id: remoteJid,
-                    preview: described.text
+                    preview: described.text,
+                    previewFromMe: isFromMe,
+                    previewSender: isFromMe ? 'You' : (remoteJid.endsWith('@g.us') ? (msg.pushName || '') : ''),
+                    // Like WhatsApp: replying clears the counter; only live incoming messages add to it
+                    ...(type === 'notify' ? { unread: isFromMe ? 0 : (prevChat.unread || 0) + 1 } : {})
                 });
 
                 // Keep the message secret: it is the only way to decrypt a later edit of this message

@@ -33,7 +33,7 @@ async function loadChats() {
                 chats.forEach(g => {
                     if (g.ids) {
                         g.ids.forEach(id => {
-                            rawChatsMap.set(id, { id: id, lastActive: g.lastActive, phoneNumber: g.phoneNumber, customName: g.customName, displayName: g.displayName, preview: g.preview });
+                            rawChatsMap.set(id, { id: id, lastActive: g.lastActive, phoneNumber: g.phoneNumber, customName: g.customName, displayName: g.displayName, preview: g.preview, previewFromMe: g.previewFromMe, previewSender: g.previewSender, unread: g.unread });
                         });
                     }
                 });
@@ -66,16 +66,17 @@ async function loadChats() {
                     rawChatsMap.forEach((d, docId) => {
                         const phone = d.phoneNumber || docId.split('@')[0];
                         if (!groups[phone]) {
-                            groups[phone] = { main: { id: docId, ...d }, ids: [docId] };
+                            groups[phone] = { main: { id: docId, ...d }, ids: [docId], unread: d.unread || 0 };
                         } else {
                             groups[phone].ids.push(docId);
+                            groups[phone].unread += d.unread || 0;
                             if ((d.lastActive || 0) > (groups[phone].main.lastActive || 0)) {
                                 groups[phone].main = { id: docId, ...d };
                             }
                         }
                     });
                     
-                    const chats = Object.values(groups).map(g => ({...g.main, ids: g.ids})).sort((a,b) => (b.lastActive || 0) - (a.lastActive || 0) || a.id.localeCompare(b.id));
+                    const chats = Object.values(groups).map(g => ({...g.main, ids: g.ids, unread: g.unread})).sort((a,b) => (b.lastActive || 0) - (a.lastActive || 0) || a.id.localeCompare(b.id));
                     await saveCachedChats(chats);
                     renderChatList(chats);
                 }
@@ -159,10 +160,24 @@ function renderChatList(chats) {
                 ? msgDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
                 : msgDate.toLocaleDateString([], { month: 'short', day: 'numeric' });
                 
-            contentSpan.innerHTML = escapeHTML(c.preview || 'Media / Call');
+            const isGroupChat = c.id.includes('@g.us');
+            const who = c.previewFromMe ? 'You' : (isGroupChat && c.previewSender ? c.previewSender : '');
+            const pv = (c.preview || 'Media / Call').replace(/\[--- (.*?) ---\]/, '$1');
+            contentSpan.innerHTML = (who ? `<span class="pv-who">${escapeHTML(who)}:</span> ` : '') + escapeHTML(pv);
         } else {
             contentSpan.innerHTML = `<span style="font-style: italic; opacity: 0.7;">No messages</span>`;
         }
+
+        let badge = el.querySelector('.unread-badge');
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'unread-badge';
+            el.querySelector('.preview-text').appendChild(badge);
+        }
+        const unread = c.unread || 0;
+        badge.textContent = unread > 99 ? '99+' : String(unread);
+        badge.style.display = unread > 0 ? 'inline-flex' : 'none';
+        timeSpan.classList.toggle('has-unread', unread > 0);
 
         if (activeChatId && c.ids.includes(activeChatId)) {
             const baseId = c.phoneNumber || c.id;
