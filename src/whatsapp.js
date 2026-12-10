@@ -193,7 +193,8 @@ function drainOfflineQueue(s) {
 // deleted) and stored in Firestore collection "media". Firestore documents max out at 1 MiB, so anything
 // larger than ~700 KB is skipped and keeps its text placeholder.
 const MEDIA_TYPES = new Set(['image', 'voice', 'audio', 'sticker', 'video', 'gif', 'document']);
-const MAX_MEDIA_BYTES = 700 * 1024;
+const MAX_MEDIA_BYTES = 12 * 1024 * 1024;   // 12 MB cap per file, to protect the free 1 GiB Firestore quota
+const CHUNK_CHARS = 900 * 1024;               // base64 characters per Firestore document (limit is 1 MiB)
 function mediaMime(msg, type) {
     const c = unwrap(msg.message).content;
     const m = c.imageMessage || c.audioMessage || c.stickerMessage || c.videoMessage || c.documentMessage || {};
@@ -208,8 +209,16 @@ async function saveMedia(msg, type, chatId) {
             return;
         }
         const mime = mediaMime(msg, type);
-        await db.collection('media').doc(msg.key.id).set({ chat: chatId, mime, size: buf.length, data: buf.toString('base64'), at: Math.floor(Date.now() / 1000) });
+        const b64 = buf.toString('base64');
+        const parts = Math.ceil(b64.length / CHUNK_CHARS);
+        const ref = db.collection('media').doc(msg.key.id);
+        // Large files are split across sub-documents media/{id}/parts/{n}
+        for (let i = 0; i < parts; i++) {
+            await ref.collection('parts').doc(String(i)).set({ data: b64.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS) });
+        }
+        await ref.set({ chat: chatId, mime, size: buf.length, parts, at: Math.floor(Date.now() / 1000) });
         upsertMessage(chatId, msg.key.id, { media: true, mime });
+        console.log(`System: Media ${msg.key.id} saved (${Math.round(buf.length / 1024)} KB, ${parts} part(s)).`);
     } catch (err) {
         console.error(`System: Media download failed for ${msg.key.id}: ${err.message}`);
     }
@@ -228,7 +237,16 @@ function logCall(call) {
     const existing = messagesCache.get(chatId)?.get(id);
     // Keep the first time (when it rang); only the label changes as the call progresses.
     // "Ended" never overwrites "Missed"/"Declined".
-    if (existing && call.status === 'terminate' && /Missed|Declined/.test(existing.text)) return;
+    // A call that ends without ever being answered is a missed call.
+    if (call.status === 'terminate') {
+        if (existing && (existing.call === 'ended' || /Missed|Declined|Ended/.test(existing.text))) return;
+        if (existing?.call === 'accept') {
+            upsertMessage(chatId, id, { text: `[--- Answered ${kind} (ended) ---]`, call: 'ended' });
+            return;
+        }
+        call = { ...call, status: 'timeout' };
+        return logCall(call);
+    }
     upsertMessage(chatId, id, {
         id, type: 'call', text: `[--- ${status} ---]`, senderId: chatId,
         senderName: 'Call', timestamp: existing?.timestamp || ts, fromMe: false, call: call.status

@@ -30,7 +30,12 @@ router.get('/api/media/:id', verifyApiToken, async (req, res) => {
         const m = snap.data();
         res.set('Content-Type', m.mime || 'application/octet-stream');
         res.set('Cache-Control', 'private, max-age=31536000, immutable');
-        res.send(Buffer.from(m.data, 'base64'));
+        let b64 = m.data || '';
+        if (!b64 && m.parts) {
+            const snaps = await Promise.all(Array.from({ length: m.parts }, (_, i) => snap.ref.collection('parts').doc(String(i)).get()));
+            b64 = snaps.map(p => (p.exists ? p.data().data : '')).join('');
+        }
+        res.send(Buffer.from(b64, 'base64'));
     } catch (err) {
         res.status(500).json({ error: 'Media lookup failed' });
     }
