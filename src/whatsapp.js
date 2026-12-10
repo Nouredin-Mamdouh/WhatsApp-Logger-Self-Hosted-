@@ -49,7 +49,7 @@ function makeBaileysLogger() {
     const log = {
         level: 'info',
         trace: noop,
-        debug: noop,
+        debug: (a) => { try { if (a?.syncAction) onSyncAction(a.syncAction); } catch (e) { /* ignore */ } },
         info: (a, b) => emit('info', a, b),
         warn: (a, b) => emit('warn', a, b),
         error: (a, b) => emit('error', a, b),
@@ -253,6 +253,74 @@ function logCall(call) {
     });
     upsertChat(chatId, { id: chatId, lastActive: ts, preview: `[--- ${status} ---]` });
     console.log(`System: Call event (${call.status}) logged.`);
+}
+
+// --- OUTGOING CALLS (added) ----------------------------------------------------
+// The phone syncs its call history (incoming AND outgoing) to linked devices as app-state
+// "callLogAction" records. Baileys doesn't handle them and only passes them to logger.debug,
+// so we pick them up there.
+const CALL_RESULTS = ['Connected', 'Rejected', 'Cancelled', 'Answered elsewhere', 'Missed', 'Invalid',
+    'Unavailable', 'Upcoming', 'Failed', 'Abandoned', 'Ongoing'];
+const toNum = (v) => (v == null ? 0 : (typeof v === 'object' && typeof v.toNumber === 'function' ? v.toNumber() : Number(v)));
+function findMessageAnywhere(id) {
+    for (const [chatId, m] of messagesCache) if (m.has(id)) return { chatId, msg: m.get(id) };
+    return null;
+}
+function fmtDuration(secs) {
+    if (!secs) return '';
+    const m = Math.floor(secs / 60), s = secs % 60;
+    return m ? `${m} min ${s} s` : `${s} s`;
+}
+function callLabel({ incoming, video, result, duration }) {
+    const kind = video ? 'video call' : 'voice call';
+    let text;
+    if (incoming) {
+        text = result === 'Connected' ? `Incoming ${kind}` : result === 'Rejected' ? `Declined ${kind}` : `Missed ${kind}`;
+    } else {
+        text = result === 'Connected' ? `Outgoing ${kind}` : `Outgoing ${kind} (no answer${result && result !== 'Missed' ? ': ' + result.toLowerCase() : ''})`;
+    }
+    const d = fmtDuration(duration);
+    return `[--- ${text}${d ? ' · ' + d : ''} ---]`;
+}
+function saveCallRecord({ callId, peer, incoming, video, result, duration, startTime }) {
+    if (!callId || !peer || peer === 'status@broadcast') return;
+    const id = `call-${callId}`;
+    const ts = startTime ? (startTime > 1e11 ? Math.floor(startTime / 1000) : startTime) : Math.floor(Date.now() / 1000);
+    const found = findMessageAnywhere(id);
+    const chatId = found?.chatId || peer;
+    const text = callLabel({ incoming, video, result, duration });
+    upsertMessage(chatId, id, {
+        id, type: 'call', text, senderId: chatId, senderName: incoming ? 'Call' : 'Me',
+        timestamp: found?.msg?.timestamp || ts, fromMe: !incoming, call: 'logged', callDuration: duration || 0
+    });
+    upsertChat(chatId, { id: chatId, lastActive: ts, preview: text });
+    console.log(`System: Call history record (${incoming ? 'incoming' : 'outgoing'}, ${result || 'unknown'}) logged.`);
+}
+function onSyncAction(sa) {
+    const rec = sa?.syncAction?.value?.callLogAction?.callLogRecord;
+    if (!rec) return;
+    const me = (sock?.user?.id || '').split(':')[0].split('@')[0];
+    const meLid = (sock?.user?.lid || '').split(':')[0].split('@')[0];
+    const isMe = (j) => { const u = String(j || '').split(':')[0].split('@')[0]; return u && (u === me || u === meLid); };
+    const other = (rec.participants || []).map(p => p.userJid).find(j => j && !isMe(j));
+    const idx = (sa.index || []).find(x => typeof x === 'string' && x.includes('@') && !isMe(x));
+    const peer = rec.groupJid || other || (!isMe(rec.callCreatorJid) ? rec.callCreatorJid : null) || idx;
+    saveCallRecord({
+        callId: rec.callId, peer, incoming: !!rec.isIncoming, video: !!rec.isVideo,
+        result: CALL_RESULTS[rec.callResult ?? -1], duration: toNum(rec.duration), startTime: toNum(rec.startTime)
+    });
+}
+// Some WhatsApp versions instead drop a "call log" message into the chat.
+const CALL_OUTCOMES = ['Connected', 'Missed', 'Failed', 'Rejected', 'Accepted elsewhere', 'Ongoing', 'Silenced', 'Unavailable'];
+function handleCallLogMessage(msg) {
+    const c = unwrap(msg.message).content.callLogMesssage || unwrap(msg.message).content.callLogMessage;
+    if (!c) return false;
+    const fromMe = !!msg.key.fromMe;
+    saveCallRecord({
+        callId: msg.key.id, peer: msg.key.remoteJid, incoming: !fromMe, video: !!c.isVideo,
+        result: CALL_OUTCOMES[c.callOutcome ?? -1], duration: toNum(c.durationSecs), startTime: toNum(msg.messageTimestamp)
+    });
+    return true;
 }
 
 async function startWhatsApp() {
@@ -502,6 +570,8 @@ async function startWhatsApp() {
                     editMessage(edit.key.remoteJid || remoteJid, edit.key.id, edit.text, edit.ts);
                     continue;
                 }
+
+                if (handleCallLogMessage(msg)) continue;
 
                 // Text, plus a readable placeholder for images, voice notes, stickers, etc.
                 const described = describeMessage(msg.message);

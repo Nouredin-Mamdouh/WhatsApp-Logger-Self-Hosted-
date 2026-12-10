@@ -107,7 +107,7 @@ function renderMsgs(map) {
             else if (mime.startsWith('video/')) mediaHtml = `<video class="msg-media" controls preload="none" src="${src}"></video>`;
             else mediaHtml = `<a class="msg-media-file" href="${src}" target="_blank" rel="noopener">Open file</a>`;
         }
-        const callIcon = m.type === 'call' ? `<span class="material-symbols-rounded" style="font-size:16px;vertical-align:middle;margin-right:4px">${/Missed|Declined/.test(m.text || '') ? 'phone_missed' : 'call'}</span>` : '';
+        const callIcon = m.type === 'call' ? `<span class="material-symbols-rounded" style="font-size:16px;vertical-align:middle;margin-right:4px">${/Missed|Declined|no answer/.test(m.text || '') ? 'phone_missed' : /Outgoing/.test(m.text || '') ? 'call_made' : 'call_received'}</span>` : '';
 
         div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${editsHtml}<div class="msg-meta">${date.toLocaleTimeString([], timeFmt)}</div>`;
         if (currentGroup) currentGroup.appendChild(div);
