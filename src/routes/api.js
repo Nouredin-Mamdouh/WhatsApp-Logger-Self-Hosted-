@@ -22,6 +22,20 @@ router.get('/api/health', verifyApiToken, (req, res) => {
     });
 });
 
+// Every logged call across all chats, newest first (added)
+router.get('/api/calls', verifyApiToken, (req, res) => {
+    const calls = [];
+    messagesCache.forEach((msgs, chatId) => {
+        msgs.forEach((m) => {
+            if (m.type !== 'call') return;
+            const c = chatsCache.get(chatId) || {};
+            calls.push({ ...m, chatId, chatName: c.customName || c.displayName || c.phoneNumber || chatId.split('@')[0] });
+        });
+    });
+    calls.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    res.json(calls.slice(0, 1000));
+});
+
 // Stored photo / voice note / sticker for one message (added)
 router.get('/api/media/:id', verifyApiToken, async (req, res) => {
     try {

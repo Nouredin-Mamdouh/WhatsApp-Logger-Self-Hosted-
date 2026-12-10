@@ -333,6 +333,24 @@ function handleCallLogMessage(msg) {
     return true;
 }
 
+// --- TICKS (added) -------------------------------------------------------------
+// 1 = pending (clock), 2 = sent (one grey tick), 3 = delivered (two grey ticks), 4 = read, 5 = played (two blue).
+// Read only: the logger never sends receipts of its own.
+const STATUS_NAMES = { ERROR: 0, PENDING: 1, SERVER_ACK: 2, DELIVERY_ACK: 3, READ: 4, PLAYED: 5 };
+function setTickStatus(key, status) {
+    const st = typeof status === 'string' ? STATUS_NAMES[status] : Number(status);
+    if (!st || !key?.id) return;
+    const found = findMessageAnywhere(key.id);
+    if (!found || !found.msg.fromMe) return;
+    if ((found.msg.status || 0) >= st) return;
+    const now = Math.floor(Date.now() / 1000);
+    upsertMessage(found.chatId, key.id, {
+        status: st,
+        ...(st === 3 && !found.msg.deliveredAt ? { deliveredAt: now } : {}),
+        ...(st >= 4 && !found.msg.readAt ? { readAt: now } : {})
+    });
+}
+
 async function startWhatsApp() {
     const logger = makeBaileysLogger();
     const myGen = ++generation;
@@ -535,10 +553,22 @@ async function startWhatsApp() {
                 const revoked = update?.messageStubType === 1 || update?.messageStubType === 'REVOKE' ||
                     extractRevoke(update?.message);
                 if (revoked) { markMessageDeleted(key.remoteJid, key.id); continue; }
+                if (update?.status != null) setTickStatus(key, update.status);
                 const ts = update?.messageTimestamp ? Number(update.messageTimestamp.low ?? update.messageTimestamp) : undefined;
                 const edit = extractEdit(update?.message, key, ts);
                 if (edit) editMessage(edit.key.remoteJid || key.remoteJid, edit.key.id, edit.text, edit.ts);
             } catch (err) { console.error('System: messages.update handling failed:', err.message); }
+        }
+    });
+
+    // Group chats report read/delivered per person here
+    sock.ev.on('message-receipt.update', (updates) => {
+        for (const { key, receipt } of updates || []) {
+            try {
+                if (!key?.fromMe) continue;
+                if (receipt?.readTimestamp || receipt?.playedTimestamp) setTickStatus(key, 4);
+                else if (receipt?.receiptTimestamp) setTickStatus(key, 3);
+            } catch (err) { /* ignore */ }
         }
     });
 
@@ -622,6 +652,7 @@ async function startWhatsApp() {
                     id: msg.key.id
                 };
                 if (described.viewOnce) data.viewOnce = true;
+                if (isFromMe) data.status = Math.max(2, typeof msg.status === 'string' ? (STATUS_NAMES[msg.status] || 2) : Number(msg.status || 2));
                 if (secretB64) data.ms = secretB64;
                 data.sa = authorIds(msg.key);
                 upsertMessage(remoteJid, msg.key.id, data);

@@ -115,9 +115,10 @@ function renderMsgs(map) {
             else if (mime.startsWith('video/')) mediaHtml = `<video class="msg-media" controls preload="none" src="${src}"></video>`;
             else mediaHtml = `<a class="msg-media-file" href="${src}" target="_blank" rel="noopener">Open file</a>`;
         }
-        const callIcon = m.type === 'call' ? `<span class="material-symbols-rounded" style="font-size:16px;vertical-align:middle;margin-right:4px">${/Missed|Declined|no answer/.test(m.text || '') ? 'phone_missed' : /Outgoing/.test(m.text || '') ? 'call_made' : 'call_received'}</span>` : '';
+        const callIcon = m.type === 'call' ? callIconHtml(m) : '';
+        const ticks = (m.fromMe && m.type !== 'call') ? tickHtml(m) : '';
 
-        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${callInfo}${editsHtml}<div class="msg-meta">${date.toLocaleTimeString([], timeFmt)}</div>`;
+        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${callInfo}${editsHtml}<div class="msg-meta">${date.toLocaleTimeString([], timeFmt)}${ticks}</div>`;
         if (currentGroup) currentGroup.appendChild(div);
     });
 
@@ -128,4 +129,72 @@ function scrollToBottom(behavior = 'auto') {
     const c = document.getElementById('messagesContainer');
     c.scrollTo({ top: c.scrollHeight, behavior: behavior });
     document.getElementById('newMsgBadge').classList.add('hidden');
+}
+
+/* ---- added: WhatsApp-style ticks and call icons ---- */
+function tickHtml(m) {
+    const st = m.status || 2;
+    const tip = st >= 4 ? `Seen${m.readAt ? ' ' + new Date(m.readAt * 1000).toLocaleString() : ''}` : st === 3 ? `Delivered${m.deliveredAt ? ' ' + new Date(m.deliveredAt * 1000).toLocaleString() : ''}` : 'Sent';
+    const icon = st >= 3 ? 'done_all' : 'done';
+    return `<span class="msg-ticks ${st >= 4 ? 'read' : ''}" title="${tip}"><span class="material-symbols-rounded">${icon}</span></span>`;
+}
+function callOutcome(m) {
+    const t = m.text || '';
+    if (/Missed|no answer|Declined/.test(t)) return 'missed';
+    return 'ok';
+}
+function callIconHtml(m) {
+    const video = m.video || /video call/.test(m.text || '');
+    const missed = callOutcome(m) === 'missed';
+    const outgoing = m.fromMe || /Outgoing/.test(m.text || '');
+    const main = video ? (missed ? 'missed_video_call' : 'videocam') : (missed ? 'phone_missed' : 'call');
+    const dir = outgoing ? 'call_made' : 'call_received';
+    return `<span class="call-icons ${missed ? 'missed' : ''}"><span class="material-symbols-rounded">${main}</span><span class="material-symbols-rounded dir">${dir}</span></span>`;
+}
+
+/* ---- added: Calls page (like WhatsApp's Calls tab) ---- */
+async function openCallsPage() {
+    activeChatId = null; activeChatIds = [];
+    document.getElementById('headerName').innerText = 'Calls';
+    document.getElementById('headerId').innerText = 'All logged calls, newest first';
+    document.getElementById('headerAvatar').innerHTML = '<span class="material-symbols-rounded">call</span>';
+    document.getElementById('chatHeaderContent').style.opacity = '1';
+    if (window.matchMedia('(max-width: 768px)').matches) {
+        window.history.pushState({ chatOpen: true }, "");
+        document.getElementById('sidebar').classList.add('inactive');
+        document.getElementById('chatArea').classList.add('active');
+    }
+    const c = document.getElementById('messagesContainer');
+    c.innerHTML = '<div class="empty-state"><p>Loading calls…</p></div>';
+    try {
+        const token = localStorage.getItem('wp_api_token');
+        const res = await fetch(`${RENDER_BACKEND_URL}/api/calls`, { headers: { 'Authorization': `Bearer ${token}` } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const calls = await res.json();
+        if (!calls.length) { c.innerHTML = '<div class="empty-state"><p>No calls logged yet</p></div>'; return; }
+        const t = (x) => new Date(x * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        c.innerHTML = '<div class="calls-list">' + calls.map(m => {
+            const missed = callOutcome(m) === 'missed';
+            const outgoing = m.fromMe || /Outgoing/.test(m.text || '');
+            const video = m.video || /video call/.test(m.text || '');
+            const label = (m.text || '').replace(/\[--- | ---\]/g, '').replace(/ · .*/, '');
+            const d = m.callDuration ? `${Math.floor(m.callDuration / 60)}:${String(m.callDuration % 60).padStart(2, '0')}` : '';
+            const when = new Date((m.callStart || m.timestamp) * 1000);
+            const span = m.callStart && m.callEnd && m.callEnd !== m.callStart ? `${t(m.callStart)} – ${t(m.callEnd)}` : t(m.callStart || m.timestamp);
+            return `<div class="call-row ripple-surface" data-chat="${escapeHTML(m.chatId)}">
+                <div class="avatar">${escapeHTML((m.chatName || '?')[0]).toUpperCase()}</div>
+                <div class="call-main">
+                    <div class="call-name ${missed ? 'missed' : ''}">${escapeHTML(m.chatName || m.chatId)}</div>
+                    <div class="call-sub"><span class="material-symbols-rounded ${missed ? 'missed' : 'ok'}">${outgoing ? 'call_made' : 'call_received'}</span>${escapeHTML(label)} &middot; ${when.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${span}${d ? ' &middot; ' + d : ''}</div>
+                </div>
+                <span class="material-symbols-rounded call-kind">${video ? 'videocam' : 'call'}</span>
+            </div>`;
+        }).join('') + '</div>';
+        c.querySelectorAll('.call-row').forEach(row => row.addEventListener('click', () => {
+            const el = document.getElementById('chat-' + row.dataset.chat.replace(/[^a-zA-Z0-9]/g, '-'));
+            if (el) el.click();
+        }));
+    } catch (err) {
+        c.innerHTML = `<div class="empty-state"><p>Could not load calls (${escapeHTML(err.message)})</p></div>`;
+    }
 }

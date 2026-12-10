@@ -113,3 +113,22 @@
 audio.msg-media { width: 260px; max-width: 100%; }
 .msg-media-file { display: inline-block; margin-bottom: 4px; text-decoration: underline; }
 .msg-call-info { font-size: 12px; opacity: 0.75; margin-top: 2px; }
+
+/* Ticks + call icons + calls page (added) */
+.msg-ticks { display: inline-flex; vertical-align: middle; margin-left: 3px; }
+.msg-ticks .material-symbols-rounded { font-size: 15px; }
+.msg-ticks.read { color: #53bdeb; opacity: 1; }
+.call-icons { display: inline-flex; align-items: center; gap: 1px; margin-right: 6px; vertical-align: middle; color: #25d366; }
+.call-icons .material-symbols-rounded { font-size: 18px; }
+.call-icons .dir { font-size: 13px; }
+.call-icons.missed { color: #ea0038; }
+.calls-list { display: flex; flex-direction: column; max-width: 720px; margin: 0 auto; width: 100%; }
+.call-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; cursor: pointer; }
+.call-row:hover { background: var(--md-sys-color-surface-container-high); }
+.call-main { flex: 1; min-width: 0; }
+.call-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-name.missed { color: #ea0038; }
+.call-sub { font-size: 13px; opacity: 0.8; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.call-sub .material-symbols-rounded { font-size: 16px; }
+.call-sub .ok { color: #25d366; } .call-sub .missed { color: #ea0038; }
+.call-kind { color: var(--md-sys-color-primary); }
