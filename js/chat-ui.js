@@ -95,7 +95,15 @@ function renderMsgs(map) {
         if (m.deleted) div.classList.add('msg-deleted');
         const formattedText = formatMessageBody(m.text);
         const timeFmt = { hour: '2-digit', minute: '2-digit' };
-        const deletedLabel = m.deleted ? `<div class="msg-del-label"><span class="material-symbols-rounded">delete</span>Deleted for everyone</div>` : '';
+        const delWho = m.fromMe ? 'You deleted this' : (isCurrentChatGroup ? 'Deleted for everyone' : 'They deleted this');
+        const delWhen = m.deletedAt ? ` &middot; ${new Date(m.deletedAt * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+        const deletedLabel = m.deleted ? `<div class="msg-del-label"><span class="material-symbols-rounded">delete</span>${delWho}${delWhen}</div>` : '';
+        let callInfo = '';
+        if (m.type === 'call' && (m.callStart || m.callEnd)) {
+            const t = (x) => new Date(x * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const d = m.callDuration ? `${Math.floor(m.callDuration / 60)} min ${m.callDuration % 60} s` : '';
+            callInfo = `<div class="msg-call-info">${m.video ? 'Video (camera on)' : 'Voice'}${m.callStart ? ' &middot; started ' + t(m.callStart) : ''}${m.callEnd && m.callEnd !== m.callStart ? ' &middot; ended ' + t(m.callEnd) : ''}${d ? ' &middot; ' + d : ''}</div>`;
+        }
         const editsHtml = (Array.isArray(m.edits) ? m.edits : []).map(e => `<div class="msg-edit"><div class="msg-edit-label">Edited &middot; ${new Date((e.ts || m.timestamp) * 1000).toLocaleTimeString([], timeFmt)}</div><div class="msg-text">${formatMessageBody(e.text)}</div></div>`).join('');
 
         let mediaHtml = '';
@@ -109,7 +117,7 @@ function renderMsgs(map) {
         }
         const callIcon = m.type === 'call' ? `<span class="material-symbols-rounded" style="font-size:16px;vertical-align:middle;margin-right:4px">${/Missed|Declined|no answer/.test(m.text || '') ? 'phone_missed' : /Outgoing/.test(m.text || '') ? 'call_made' : 'call_received'}</span>` : '';
 
-        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${editsHtml}<div class="msg-meta">${date.toLocaleTimeString([], timeFmt)}</div>`;
+        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${callInfo}${editsHtml}<div class="msg-meta">${date.toLocaleTimeString([], timeFmt)}</div>`;
         if (currentGroup) currentGroup.appendChild(div);
     });
 

@@ -244,7 +244,9 @@ function logCall(call) {
     if (call.status === 'terminate') {
         if (existing && (existing.call === 'ended' || /Missed|Declined|Ended/.test(existing.text))) return;
         if (existing?.call === 'accept') {
-            upsertMessage(chatId, id, { text: `[--- Answered ${kind} (ended) ---]`, call: 'ended' });
+            const endedAt = Math.floor(Date.now() / 1000);
+            const dur = existing.answeredAt ? Math.max(0, endedAt - existing.answeredAt) : 0;
+            upsertMessage(chatId, id, { text: `[--- Answered ${kind}${dur ? ' · ' + fmtDuration(dur) : ''} ---]`, call: 'ended', callEnd: endedAt, callDuration: existing.callDuration || dur });
             return;
         }
         call = { ...call, status: 'timeout' };
@@ -253,7 +255,10 @@ function logCall(call) {
     if (call.status === 'timeout' && existing && /Answered|Outgoing|Incoming .*·/.test(existing.text) && existing.call !== 'offer' && existing.call !== 'ringing') return;
     upsertMessage(chatId, id, {
         id, type: 'call', text: `[--- ${status} ---]`, senderId: chatId,
-        senderName: 'Call', timestamp: existing?.timestamp || ts, fromMe: false, call: call.status
+        senderName: 'Call', timestamp: existing?.timestamp || ts, fromMe: false, call: call.status,
+        callStart: existing?.callStart || ts, video: !!call.isVideo,
+        ...(call.status === 'accept' ? { answeredAt: Math.floor(Date.now() / 1000) } : {}),
+        ...(['timeout', 'reject'].includes(call.status) ? { callEnd: Math.floor(Date.now() / 1000) } : {})
     });
     upsertChat(chatId, { id: chatId, lastActive: ts, preview: `[--- ${status} ---]` });
     console.log(`System: Call event (${call.status}) logged.`);
@@ -295,7 +300,8 @@ function saveCallRecord({ callId, peer, incoming, video, result, duration, start
     const text = callLabel({ incoming, video, result, duration });
     upsertMessage(chatId, id, {
         id, type: 'call', text, senderId: chatId, senderName: incoming ? 'Call' : 'Me',
-        timestamp: found?.msg?.timestamp || ts, fromMe: !incoming, call: 'logged', callDuration: duration || 0
+        timestamp: found?.msg?.timestamp || ts, fromMe: !incoming, call: 'logged', callDuration: duration || 0,
+        callStart: ts, callEnd: ts + (duration || 0), video: !!video, callResult: result || null
     });
     upsertChat(chatId, { id: chatId, lastActive: ts, preview: text });
     console.log(`System: Call history record (${incoming ? 'incoming' : 'outgoing'}, ${result || 'unknown'}) logged.`);
