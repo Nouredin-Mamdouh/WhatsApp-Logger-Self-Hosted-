@@ -224,8 +224,11 @@ async function saveMedia(msg, type, chatId) {
     }
 }
 function logCall(call) {
-    const chatId = call.chatId || call.from;
-    if (!chatId || !call.id) return;
+    if (!call.id || !(call.chatId || call.from)) return;
+    // The offer / accept / end events of one call can name the chat differently (phone vs LID),
+    // so find the call's existing entry anywhere first.
+    const found0 = findMessageAnywhere(`call-${call.id}`);
+    const chatId = found0?.chatId || call.chatId || call.from;
     const kind = call.isVideo ? 'video call' : 'voice call';
     const status = {
         offer: `Incoming ${kind}`, ringing: `Incoming ${kind}`, timeout: `Missed ${kind}`,
@@ -234,7 +237,7 @@ function logCall(call) {
     if (!status) return;
     const ts = Math.floor((call.date ? new Date(call.date).getTime() : Date.now()) / 1000);
     const id = `call-${call.id}`;
-    const existing = messagesCache.get(chatId)?.get(id);
+    const existing = found0?.msg;
     // Keep the first time (when it rang); only the label changes as the call progresses.
     // "Ended" never overwrites "Missed"/"Declined".
     // A call that ends without ever being answered is a missed call.
@@ -247,6 +250,7 @@ function logCall(call) {
         call = { ...call, status: 'timeout' };
         return logCall(call);
     }
+    if (call.status === 'timeout' && existing && /Answered|Outgoing|Incoming .*·/.test(existing.text) && existing.call !== 'offer' && existing.call !== 'ringing') return;
     upsertMessage(chatId, id, {
         id, type: 'call', text: `[--- ${status} ---]`, senderId: chatId,
         senderName: 'Call', timestamp: existing?.timestamp || ts, fromMe: false, call: call.status
