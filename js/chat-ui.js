@@ -98,7 +98,18 @@ function renderMsgs(map) {
         const deletedLabel = m.deleted ? `<div class="msg-del-label"><span class="material-symbols-rounded">delete</span>Deleted for everyone</div>` : '';
         const editsHtml = (Array.isArray(m.edits) ? m.edits : []).map(e => `<div class="msg-edit"><div class="msg-edit-label">Edited &middot; ${new Date((e.ts || m.timestamp) * 1000).toLocaleTimeString([], timeFmt)}</div><div class="msg-text">${formatMessageBody(e.text)}</div></div>`).join('');
 
-        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}<div class="msg-text">${formattedText || 'Media'}</div>${editsHtml}<div class="msg-meta">${date.toLocaleTimeString([], timeFmt)}</div>`;
+        let mediaHtml = '';
+        if (m.media) {
+            const src = `${RENDER_BACKEND_URL}/api/media/${encodeURIComponent(m.id)}?token=${encodeURIComponent(localStorage.getItem('wp_api_token') || '')}`;
+            const mime = m.mime || '';
+            if (mime.startsWith('image/')) mediaHtml = `<a href="${src}" target="_blank" rel="noopener"><img class="msg-media" src="${src}" loading="lazy" alt="Photo"></a>`;
+            else if (mime.startsWith('audio/')) mediaHtml = `<audio class="msg-media" controls preload="none" src="${src}"></audio>`;
+            else if (mime.startsWith('video/')) mediaHtml = `<video class="msg-media" controls preload="none" src="${src}"></video>`;
+            else mediaHtml = `<a class="msg-media-file" href="${src}" target="_blank" rel="noopener">Open file</a>`;
+        }
+        const callIcon = m.type === 'call' ? `<span class="material-symbols-rounded" style="font-size:16px;vertical-align:middle;margin-right:4px">${/Missed|Declined/.test(m.text || '') ? 'phone_missed' : 'call'}</span>` : '';
+
+        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${editsHtml}<div class="msg-meta">${date.toLocaleTimeString([], timeFmt)}</div>`;
         if (currentGroup) currentGroup.appendChild(div);
     });
 

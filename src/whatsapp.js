@@ -3,7 +3,8 @@ const {
     DisconnectReason,
     fetchLatestBaileysVersion,
     fetchLatestWaWebVersion,
-    Browsers
+    Browsers,
+    downloadMediaMessage
 } = require('@whiskeysockets/baileys');
 const { db } = require('./firebase');
 const { useFirestoreAuthState } = require('./authState');
@@ -185,6 +186,55 @@ function drainOfflineQueue(s) {
         stop();
     });
     s.ev.on('connection.update', (u) => { if (u.connection === 'close') stop(); });
+}
+
+// --- MEDIA + CALLS (added) ---------------------------------------------------
+// Photos, voice notes, stickers and small videos/files are downloaded right away (before they can be
+// deleted) and stored in Firestore collection "media". Firestore documents max out at 1 MiB, so anything
+// larger than ~700 KB is skipped and keeps its text placeholder.
+const MEDIA_TYPES = new Set(['image', 'voice', 'audio', 'sticker', 'video', 'gif', 'document']);
+const MAX_MEDIA_BYTES = 700 * 1024;
+function mediaMime(msg, type) {
+    const c = unwrap(msg.message).content;
+    const m = c.imageMessage || c.audioMessage || c.stickerMessage || c.videoMessage || c.documentMessage || {};
+    return m.mimetype || ({ image: 'image/jpeg', sticker: 'image/webp', voice: 'audio/ogg', audio: 'audio/mpeg', video: 'video/mp4', gif: 'video/mp4' }[type]) || 'application/octet-stream';
+}
+async function saveMedia(msg, type, chatId) {
+    if (!MEDIA_TYPES.has(type)) return;
+    try {
+        const buf = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock?.updateMediaMessage });
+        if (!buf || buf.length > MAX_MEDIA_BYTES) {
+            console.log(`System: Media ${msg.key.id} skipped (${buf ? Math.round(buf.length / 1024) + ' KB' : 'empty'}).`);
+            return;
+        }
+        const mime = mediaMime(msg, type);
+        await db.collection('media').doc(msg.key.id).set({ chat: chatId, mime, size: buf.length, data: buf.toString('base64'), at: Math.floor(Date.now() / 1000) });
+        upsertMessage(chatId, msg.key.id, { media: true, mime });
+    } catch (err) {
+        console.error(`System: Media download failed for ${msg.key.id}: ${err.message}`);
+    }
+}
+function logCall(call) {
+    const chatId = call.chatId || call.from;
+    if (!chatId || !call.id) return;
+    const kind = call.isVideo ? 'video call' : 'voice call';
+    const status = {
+        offer: `Incoming ${kind}`, ringing: `Incoming ${kind}`, timeout: `Missed ${kind}`,
+        reject: `Declined ${kind}`, accept: `Answered ${kind}`, terminate: `Ended ${kind}`
+    }[call.status];
+    if (!status) return;
+    const ts = Math.floor((call.date ? new Date(call.date).getTime() : Date.now()) / 1000);
+    const id = `call-${call.id}`;
+    const existing = messagesCache.get(chatId)?.get(id);
+    // Keep the first time (when it rang); only the label changes as the call progresses.
+    // "Ended" never overwrites "Missed"/"Declined".
+    if (existing && call.status === 'terminate' && /Missed|Declined/.test(existing.text)) return;
+    upsertMessage(chatId, id, {
+        id, type: 'call', text: `[--- ${status} ---]`, senderId: chatId,
+        senderName: 'Call', timestamp: existing?.timestamp || ts, fromMe: false, call: call.status
+    });
+    upsertChat(chatId, { id: chatId, lastActive: ts, preview: `[--- ${status} ---]` });
+    console.log(`System: Call event (${call.status}) logged.`);
 }
 
 async function startWhatsApp() {
@@ -396,6 +446,13 @@ async function startWhatsApp() {
         }
     });
 
+    sock.ev.on('call', (calls) => {
+        if (myGen !== generation) return;
+        for (const call of calls || []) {
+            try { logCall(call); } catch (err) { console.error('System: Call logging failed:', err.message); }
+        }
+    });
+
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
         console.log(`System: Received ${messages.length} message event(s) (type=${type}).`);   // counts only, no content
         if (type !== 'notify' && type !== 'append') return;
@@ -470,6 +527,7 @@ async function startWhatsApp() {
                 if (secretB64) data.ms = secretB64;
                 data.sa = authorIds(msg.key);
                 upsertMessage(remoteJid, msg.key.id, data);
+                if (MEDIA_TYPES.has(described.type)) saveMedia(msg, described.type, remoteJid);
 
                 ensureGroupName(remoteJid);
                 inheritName(remoteJid).catch(() => {});

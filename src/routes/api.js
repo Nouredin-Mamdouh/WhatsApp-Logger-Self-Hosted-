@@ -22,6 +22,20 @@ router.get('/api/health', verifyApiToken, (req, res) => {
     });
 });
 
+// Stored photo / voice note / sticker for one message (added)
+router.get('/api/media/:id', verifyApiToken, async (req, res) => {
+    try {
+        const snap = await db.collection('media').doc(String(req.params.id)).get();
+        if (!snap.exists) return res.status(404).json({ error: 'No media stored for this message' });
+        const m = snap.data();
+        res.set('Content-Type', m.mime || 'application/octet-stream');
+        res.set('Cache-Control', 'private, max-age=31536000, immutable');
+        res.send(Buffer.from(m.data, 'base64'));
+    } catch (err) {
+        res.status(500).json({ error: 'Media lookup failed' });
+    }
+});
+
 // --- API: Server Sent Events ---
 router.get('/api/chats/stream', verifyApiToken, async (req, res) => {
     if (!isCacheReady()) return res.status(503).json({ error: 'Cache still warming, retry shortly' });

@@ -107,3 +107,8 @@
 .msg-del-label .material-symbols-rounded { font-size: 14px; }
 .msg-edit { margin-top: 6px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
 .msg-edit-label { font-size: 11px; font-weight: 600; color: var(--md-sys-color-primary); margin-bottom: 1px; }
+
+/* Stored media (added) */
+.msg-media { display: block; max-width: 100%; max-height: 320px; border-radius: 8px; margin-bottom: 4px; }
+audio.msg-media { width: 260px; max-width: 100%; }
+.msg-media-file { display: inline-block; margin-bottom: 4px; text-decoration: underline; }
