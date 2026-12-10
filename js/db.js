@@ -149,3 +149,16 @@ async function saveCachedChats(chats) {
         } catch(e) { resolve(); }
     });
 }
+
+/* added: never let a stuck IndexedDB transaction (e.g. another open tab busy writing) freeze the app.
+   Reads give up after 3 s and fall back to the server; writes are fire-and-forget after 5 s. */
+(function () {
+    const withTimeout = (fn, ms, fallback) => function (...args) {
+        return Promise.race([fn.apply(this, args), new Promise(r => setTimeout(() => r(typeof fallback === 'function' ? fallback() : fallback), ms))]);
+    };
+    getCachedChats = withTimeout(getCachedChats, 3000, () => []);
+    getCachedMessages = withTimeout(getCachedMessages, 3000, () => []);
+    getMaxCachedTimestamp = withTimeout(getMaxCachedTimestamp, 3000, () => 0);
+    saveCachedChats = withTimeout(saveCachedChats, 5000, undefined);
+    saveCachedMessages = withTimeout(saveCachedMessages, 5000, undefined);
+})();
