@@ -2,7 +2,7 @@ const express = require('express');
 const { db } = require('../firebase');
 const { chatsCache, messagesCache, isCacheReady, upsertChat, upsertMessage, getStats, pub, renamedSince } = require('../cache');
 const { VERSION } = require('../config');
-const { getIsConnected } = require('../whatsapp');
+const { getIsConnected, getAvatar } = require('../whatsapp');
 const { clients, enforceConnectionCeiling } = require('../sseManager');
 const { verifyApiToken } = require('../auth');
 
@@ -20,6 +20,17 @@ router.get('/api/health', verifyApiToken, (req, res) => {
         whatsappConnected: getIsConnected(),
         ...getStats()
     });
+});
+
+// Profile picture preview for a chat (added)
+router.get('/api/avatar/:jid', verifyApiToken, async (req, res) => {
+    try {
+        const rec = await getAvatar(String(req.params.jid));
+        if (!rec || !rec.data) return res.status(404).end();
+        res.set('Content-Type', rec.mime || 'image/jpeg');
+        res.set('Cache-Control', 'private, max-age=86400');
+        res.send(Buffer.from(rec.data, 'base64'));
+    } catch (e) { res.status(404).end(); }
 });
 
 // Star / unstar messages. Stored only in this logger, never sent to WhatsApp. (added)
@@ -116,6 +127,10 @@ router.get('/api/chats/stream', verifyApiToken, async (req, res) => {
                     grouped[phone].previewSender = data.previewSender;
                 }
                 grouped[phone].unread = (grouped[phone].unread || 0) + (data.unread || 0);
+                grouped[phone].pinned = Math.max(grouped[phone].pinned || 0, data.pinned || 0) || null;
+                grouped[phone].muteEndTime = Math.max(grouped[phone].muteEndTime || 0, data.muteEndTime || 0) || null;
+                grouped[phone].archived = !!(grouped[phone].archived || data.archived);
+                if (data.savedName && !grouped[phone].savedName) { grouped[phone].savedName = data.savedName; grouped[phone].displayName = data.savedName; grouped[phone].notifyOnly = false; }
                 if (data.customName) grouped[phone].customName = data.customName;
             }
         });

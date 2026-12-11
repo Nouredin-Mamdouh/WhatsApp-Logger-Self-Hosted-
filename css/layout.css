@@ -161,3 +161,20 @@ audio.msg-media { width: 260px; max-width: 100%; }
 .msg-info-note { font-size: 12px; opacity: .65; margin-top: 10px; }
 .msg-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: #222; color: #fff; padding: 9px 16px; border-radius: 20px; font-size: 14px; opacity: 0; transition: .2s; z-index: 10000; pointer-events: none; }
 .msg-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Profile pictures, pinned/muted/archived, WhatsApp-style call cards (added) */
+.avatar { position: relative; overflow: hidden; }
+.avatar-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; border-radius: inherit; }
+.avatar-img.ok { opacity: 1; }
+.chat-icons { display: inline-flex; gap: 2px; margin-left: 6px; flex-shrink: 0; color: var(--md-sys-color-on-surface-variant); }
+.chat-icons .material-symbols-rounded { font-size: 17px; }
+.unread-badge.muted { background: var(--md-sys-color-outline, #8696a0); color: #fff; }
+.archived-row .contact-name { font-weight: 500; }
+.archived-row .arch-icon { background: transparent; color: #25d366; }
+.arch-count { font-size: 12px; color: #25d366; font-weight: 600; margin-left: auto; padding-right: 6px; }
+.call-card { display: flex; align-items: center; gap: 12px; padding: 6px 4px 2px; min-width: 210px; }
+.call-card-icon { width: 42px; height: 42px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.12); flex-shrink: 0; }
+.call-card-icon .material-symbols-rounded { font-size: 22px; }
+.call-card.missed .call-card-icon { color: #ea0038; }
+.call-card-title { font-size: 15px; font-weight: 500; }
+.call-card-sub { font-size: 13px; opacity: .75; }

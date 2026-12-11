@@ -349,8 +349,15 @@ function handleCallLogMessage(msg) {
 function clearUnread(chatId) {
     const base = chatsCache.get(chatId);
     const phone = base?.phoneNumber || chatId.split('@')[0];
+    const now = Math.floor(Date.now() / 1000);
     chatsCache.forEach((c, id) => {
-        if ((id === chatId || (c.phoneNumber || id.split('@')[0]) === phone) && c.unread) upsertChat(id, { unread: 0 });
+        if (!(id === chatId || (c.phoneNumber || id.split('@')[0]) === phone)) return;
+        if (c.unread) upsertChat(id, { unread: 0 });
+        // everything you hadn't seen yet in this chat is now seen (newest 60 only, to keep writes low)
+        const msgs = messagesCache.get(id);
+        if (!msgs) return;
+        const unseen = [...msgs.values()].filter(m => !m.fromMe && !m.seenAt && m.type !== 'call').sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 60);
+        for (const m of unseen) upsertMessage(id, m.id, { seenAt: now });
     });
 }
 
@@ -365,7 +372,10 @@ function setTickStatus(key, status) {
     if (!found) return;
     if (!found.msg.fromMe) {
         // A "read" receipt for someone else's message = you opened the chat on your phone
-        if (st >= 4) clearUnread(found.chatId);
+        if (st >= 4) {
+            if (!found.msg.seenAt) upsertMessage(found.chatId, key.id, { seenAt: Math.floor(Date.now() / 1000) });
+            clearUnread(found.chatId);
+        }
         return;
     }
     if ((found.msg.status || 0) >= st) return;
@@ -452,6 +462,7 @@ async function startWhatsApp() {
             }
         } else if (connection === 'open') {
             console.log("System: Connection Open and Authenticated. Firebase Auth Sync Active.");
+            scheduleStateResync();
             qrCodeData = null;
             isConnected = true;
             consecutiveConnectFailures = 0; // Reset on success
@@ -598,15 +609,27 @@ async function startWhatsApp() {
             else if (next !== cur) upsertChat(c.id, { unread: next });
         }
     };
-    sock.ev.on('chats.update', (list) => { try { applyUnread(list.filter(c => c.unreadCount === 0 || c.unreadCount === -1)); } catch (e) { /* ignore */ } });
-    sock.ev.on('chats.upsert', (list) => { try { applyUnread(list); } catch (e) { /* ignore */ } });
+    const applyChatState = (list) => {
+        for (const c of list || []) {
+            if (!c?.id || !chatsCache.has(c.id)) continue;
+            const d = {};
+            if ('pinned' in c) d.pinned = c.pinned ? Number(c.pinned) || 1 : null;
+            if ('muteEndTime' in c) d.muteEndTime = c.muteEndTime ? Number(c.muteEndTime) : null;
+            if ('archived' in c) d.archived = !!c.archived;
+            if (Object.keys(d).length) upsertChat(c.id, d);
+        }
+    };
+    sock.ev.on('chats.update', (list) => {
+        try { applyUnread(list.filter(c => c.unreadCount === 0 || c.unreadCount === -1)); } catch (e) { /* ignore */ }
+        try { applyChatState(list); } catch (e) { /* ignore */ }
+    });
+    sock.ev.on('chats.upsert', (list) => { try { applyUnread(list); applyChatState(list); } catch (e) { /* ignore */ } });
     sock.ev.on('messaging-history.set', ({ chats }) => { try { applyUnread(chats); } catch (e) { /* ignore */ } });
 
     // Group chats report read/delivered per person here
     sock.ev.on('message-receipt.update', (updates) => {
         for (const { key, receipt } of updates || []) {
             try {
-                if (!key?.fromMe) continue;
                 if (receipt?.readTimestamp || receipt?.playedTimestamp) setTickStatus(key, 4);
                 else if (receipt?.receiptTimestamp) setTickStatus(key, 3);
             } catch (err) { /* ignore */ }
@@ -674,6 +697,9 @@ async function startWhatsApp() {
 
                 // Memory first, Firestore second (queued and retried if it is down)
                 const prevChat = chatsCache.get(remoteJid) || {};
+                if (!isFromMe && msg.pushName && !remoteJid.endsWith('@g.us') && !prevChat.savedName && !prevChat.displayName) {
+                    upsertChat(remoteJid, { id: remoteJid, displayName: msg.pushName, notifyOnly: true });
+                }
                 upsertChat(remoteJid, {
                     lastActive: timestamp,
                     id: remoteJid,
@@ -790,7 +816,62 @@ async function requestPairing(phone) {
     return sock.requestPairingCode(digits);
 }
 
+// --- PROFILE PICTURES (added) ------------------------------------------------------
+// Only the small preview image, one request every 1.5 s at most, cached for 3 days.
+const avatarMem = new Map();      // jid -> { at, mime, data|null }
+const avatarQueue = [];
+let avatarBusy = false;
+async function pumpAvatars() {
+    if (avatarBusy) return;
+    avatarBusy = true;
+    try {
+        while (avatarQueue.length) {
+            const { jid, resolve } = avatarQueue.shift();
+            let rec = { at: Date.now(), data: null, mime: null };
+            try {
+                if (sock && isConnected) {
+                    const url = await sock.profilePictureUrl(jid, 'preview');
+                    if (url) {
+                        const r = await fetch(url);
+                        if (r.ok) {
+                            const buf = Buffer.from(await r.arrayBuffer());
+                            rec = { at: Date.now(), data: buf.toString('base64'), mime: r.headers.get('content-type') || 'image/jpeg' };
+                        }
+                    }
+                }
+            } catch (e) { /* no picture, hidden by privacy, or not allowed */ }
+            avatarMem.set(jid, rec);
+            try { await db.collection('avatars').doc(jid.replace(/\//g, '_')).set(rec); } catch (e) {}
+            resolve(rec);
+            await new Promise(r => setTimeout(r, 1500));
+        }
+    } finally { avatarBusy = false; }
+}
+async function getAvatar(jid) {
+    const fresh = (r) => r && Date.now() - r.at < 3 * 24 * 3600 * 1000;
+    let rec = avatarMem.get(jid);
+    if (fresh(rec)) return rec;
+    try {
+        const snap = await db.collection('avatars').doc(jid.replace(/\//g, '_')).get();
+        if (snap.exists && fresh(snap.data())) { avatarMem.set(jid, snap.data()); return snap.data(); }
+    } catch (e) {}
+    if (avatarQueue.length > 300) return rec || null;
+    return new Promise(resolve => { avatarQueue.push({ jid, resolve }); pumpAvatars(); });
+}
+
+// Re-read pins, mutes, archive, read state and saved names once after each start
+let stateResynced = false;
+function scheduleStateResync() {
+    if (stateResynced) return;
+    stateResynced = true;
+    setTimeout(() => {
+        resyncContacts().then(r => console.log(`System: Chat state resynced (${r.received} contacts).`))
+            .catch(e => { console.log('System: Chat state resync skipped:', e.message); stateResynced = false; });
+    }, 30000);
+}
+
 module.exports = {
+    getAvatar,
     startWhatsApp,
     requestPairing,
     relog,

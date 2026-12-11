@@ -532,6 +532,14 @@ function repairCallTimes() {
             }
         });
     });
+    // Chats with no name: use the sender name seen on their messages
+    chatsCache.forEach((c, chatId) => {
+        if (c.displayName || c.savedName || chatId.endsWith('@g.us')) return;
+        const msgs = messagesCache.get(chatId);
+        if (!msgs) return;
+        const named = [...msgs.values()].reverse().find(m => !m.fromMe && m.senderName && !['Unknown', 'Call', 'Me'].includes(m.senderName));
+        if (named) upsertChat(chatId, { displayName: named.senderName, notifyOnly: true });
+    });
     if (fixed) console.log(`System: Repaired times on ${fixed} older call entr${fixed === 1 ? 'y' : 'ies'}.`);
 }
 

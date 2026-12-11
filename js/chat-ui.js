@@ -8,7 +8,7 @@ async function openChat(ids, name, el, isGroup, displayId, lastActive) {
     
     const timeStr = lastActive ? formatLastActive(lastActive) : "Online";
     document.getElementById('headerId').innerText = `${displayId} • ${timeStr}`;
-    document.getElementById('headerAvatar').innerHTML = isGroup ? `<span class="material-symbols-rounded">group</span>` : escapeHTML(name[0]).toUpperCase();
+    document.getElementById('headerAvatar').innerHTML = avatarHtml({ ids, id: ids[0] }, isGroup ? `<span class="material-symbols-rounded">group</span>` : escapeHTML(name.replace(/^~ /, '')[0] || '?').toUpperCase());
     
     if (window.matchMedia('(max-width: 768px)').matches) {
         window.history.pushState({chatOpen: true}, "");
@@ -125,7 +125,7 @@ function renderMsgs(map) {
         const callIcon = m.type === 'call' ? callIconHtml(m) : '';
         const ticks = (m.fromMe && m.type !== 'call') ? tickHtml(m) : '';
 
-        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${callInfo}${editsHtml}<div class="msg-meta">${m.starred ? '<span class="material-symbols-rounded msg-star">star</span>' : ''}${m.edits && m.edits.length ? '<span class="msg-edited-tag">Edited</span>' : ''}${date.toLocaleTimeString([], timeFmt)}${ticks}</div>`;
+        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}${m.type === 'call' ? callCardHtml(m) : `<div class="msg-text">${formattedText || 'Media'}</div>`}${editsHtml}<div class="msg-meta">${m.type === 'call' && m.callEnd && m.callDuration ? '' : ''}${m.starred ? '<span class="material-symbols-rounded msg-star">star</span>' : ''}${m.edits && m.edits.length ? '<span class="msg-edited-tag">Edited</span>' : ''}${date.toLocaleTimeString([], timeFmt)}${ticks}</div>`;
         if (currentGroup) currentGroup.appendChild(div);
     });
 
@@ -184,15 +184,17 @@ async function openCallsPage() {
             const missed = callOutcome(m) === 'missed';
             const outgoing = m.fromMe || /Outgoing/.test(m.text || '');
             const video = m.video || /video call/.test(m.text || '');
-            const label = (m.text || '').replace(/\[--- | ---\]/g, '').replace(/ · .*/, '');
-            const d = m.callDuration ? `${Math.floor(m.callDuration / 60)}:${String(m.callDuration % 60).padStart(2, '0')}` : '';
-            const when = new Date((m.callStart || m.timestamp) * 1000);
-            const span = m.callStart && m.callEnd && m.callEnd !== m.callStart ? `${t(m.callStart)} – ${t(m.callEnd)}` : t(m.callStart || m.timestamp);
+            const when = new Date((m.callEnd || m.callStart || m.timestamp) * 1000);
+            const today = new Date(); const y = new Date(Date.now() - 86400000);
+            const day = when.toDateString() === today.toDateString() ? 'Today' : when.toDateString() === y.toDateString() ? 'Yesterday' : when.toLocaleDateString([], { day: 'numeric', month: 'long' });
+            const d = m.callDuration ? ` &middot; ${Math.floor(m.callDuration / 60) ? Math.floor(m.callDuration / 60) + ' min ' : ''}${m.callDuration % 60} s` : '';
+            const fake = { ids: [m.chatId], id: m.chatId };
+            const letter = escapeHTML((m.chatName || '?').replace(/^~ /, '')[0] || '?').toUpperCase();
             return `<div class="call-row ripple-surface" data-chat="${escapeHTML(m.chatId)}">
-                <div class="avatar">${escapeHTML((m.chatName || '?')[0]).toUpperCase()}</div>
+                <div class="avatar">${avatarHtml(fake, letter)}</div>
                 <div class="call-main">
                     <div class="call-name ${missed ? 'missed' : ''}">${escapeHTML(m.chatName || m.chatId)}</div>
-                    <div class="call-sub"><span class="material-symbols-rounded ${missed ? 'missed' : 'ok'}">${outgoing ? 'call_made' : 'call_received'}</span>${escapeHTML(label)} &middot; ${when.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${span}${d ? ' &middot; ' + d : ''}</div>
+                    <div class="call-sub"><span class="material-symbols-rounded ${missed ? 'missed' : 'ok'}">${missed && !outgoing ? 'call_received' : outgoing ? 'call_made' : 'call_received'}</span>${day}, ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${d}</div>
                 </div>
                 <span class="material-symbols-rounded call-kind">${video ? 'videocam' : 'call'}</span>
             </div>`;
@@ -204,4 +206,29 @@ async function openCallsPage() {
     } catch (err) {
         c.innerHTML = `<div class="empty-state"><p>Could not load calls (${escapeHTML(err.message)})</p></div>`;
     }
+}
+
+/* ---- WhatsApp-style call card ---- */
+function callCardHtml(m) {
+    const t = m.text || '';
+    const video = m.video || /video call/.test(t);
+    const outgoing = m.fromMe || /Outgoing/.test(t);
+    const missed = /Missed|Declined|no answer/.test(t);
+    let title = video ? 'Video call' : 'Voice call';
+    if (/Missed/.test(t)) title = `Missed ${video ? 'video' : 'voice'} call`;
+    let sub;
+    if (m.callDuration) {
+        const mins = Math.floor(m.callDuration / 60), secs = m.callDuration % 60;
+        sub = mins ? `${mins} min ${secs} s` : `${secs} s`;
+    } else if (/Declined/.test(t)) sub = 'Declined';
+    else if (/no answer/.test(t)) sub = 'No answer';
+    else if (/Missed/.test(t)) sub = 'Tap to call back';
+    else if (/Answered/.test(t)) sub = 'Answered on your phone';
+    else if (/Incoming/.test(t)) sub = 'Ringing…';
+    else sub = '';
+    const tm = (x) => new Date(x * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const span = m.callStart && m.callEnd && m.callDuration ? `${tm(m.callStart)} – ${tm(m.callEnd)}` : '';
+    const icon = video ? (missed ? 'missed_video_call' : 'videocam') : (missed ? 'phone_missed' : (outgoing ? 'phone_forwarded' : 'phone_callback'));
+    return `<div class="call-card ${missed ? 'missed' : ''}"><div class="call-card-icon"><span class="material-symbols-rounded">${icon}</span></div>
+        <div class="call-card-text"><div class="call-card-title">${title}</div><div class="call-card-sub">${sub}${span ? ' &middot; ' + span : ''}</div></div></div>`;
 }

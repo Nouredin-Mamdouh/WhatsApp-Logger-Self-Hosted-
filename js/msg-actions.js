@@ -76,7 +76,8 @@ function showMsgInfo() {
         }
     } else {
         rows.push(['Received', fmtFull(m.timestamp)]);
-        if (m.senderName && m.senderName !== 'Unknown') rows.push(['From', m.senderName]);
+        if (m.senderName && m.senderName !== 'Unknown' && m.type !== 'call') rows.push(['From', m.senderName]);
+        if (m.type !== 'call') rows.push(['Seen by you', m.seenAt ? fmtFull(m.seenAt) : 'Not yet (or before the logger tracked it)']);
     }
     if (m.type === 'call') {
         if (m.callStart) rows.push(['Call started', fmtFull(m.callStart)]);
@@ -160,4 +161,20 @@ async function openStarredPage() {
     });
     c.addEventListener('contextmenu', e => { const b = bubbleOf(e); if (!b) return; e.preventDefault(); toggleSelect(b.dataset.mid); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && selectedMsgIds.size) clearSelection(); });
+})();
+
+/* Old cached data (e.g. call times before a fix) is dropped once so the viewer reloads it from the server */
+(function () {
+    const DATA_VERSION = '9';
+    const orig = startAppSync;
+    startAppSync = async function () {
+        if (localStorage.getItem('wp_data_v') !== DATA_VERSION) {
+            try {
+                if (dbInstance) await new Promise(res => { const tx = dbInstance.transaction(['messages', 'chats'], 'readwrite'); tx.objectStore('messages').clear(); tx.objectStore('chats').clear(); tx.oncomplete = res; tx.onerror = res; tx.onabort = res; setTimeout(res, 4000); });
+            } catch (e) {}
+            try { maxCachedTimestamp = 0; } catch (e) {}
+            localStorage.setItem('wp_data_v', DATA_VERSION);
+        }
+        return orig.apply(this, arguments);
+    };
 })();
