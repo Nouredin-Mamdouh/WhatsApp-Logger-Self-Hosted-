@@ -386,6 +386,7 @@ function setTickStatus(key, status) {
     if (!found.msg.fromMe) {
         // A "read" receipt for someone else's message = you opened the chat on your phone
         if (st >= 4) {
+            noteSelfActivity();
             if (!found.msg.seenAt) upsertMessage(found.chatId, key.id, { seenAt: Math.floor(Date.now() / 1000) });
             clearUnread(found.chatId);
         }
@@ -745,6 +746,20 @@ async function startWhatsApp() {
         });
     } catch (e) { /* ignore */ }
 
+    sock.ev.on('presence.update', ({ id, presences }) => {
+        try {
+            if (!id || id.endsWith('@g.us')) return;
+            const p = presences?.[id] || Object.values(presences || {})[0];
+            if (!p) return;
+            const prev = presenceMap.get(id) || {};
+            const state = p.lastKnownPresence;   // available | unavailable | composing | recording | paused
+            presenceMap.set(id, {
+                state, at: Math.floor(Date.now() / 1000),
+                lastSeen: p.lastSeen || (state === 'unavailable' && prev.state && prev.state !== 'unavailable' ? Math.floor(Date.now() / 1000) : prev.lastSeen) || null
+            });
+        } catch (e) { /* ignore */ }
+    });
+
     sock.ev.on('call', (calls) => {
         if (myGen !== generation) return;
         for (const call of calls || []) {
@@ -819,7 +834,7 @@ async function startWhatsApp() {
                     // Like WhatsApp: replying clears the counter; only live incoming messages add to it
                     ...(type === 'notify' ? { unread: isFromMe ? 0 : (prevChat.unread || 0) + 1 } : {})
                 });
-                if (type === 'notify' && isFromMe) clearUnread(remoteJid);
+                if (type === 'notify' && isFromMe) { clearUnread(remoteJid); noteSelfActivity(); }
 
                 // Keep the message secret: it is the only way to decrypt a later edit of this message
                 const ctx = unwrap(msg.message).content.messageContextInfo || msg.message.messageContextInfo;
@@ -1009,6 +1024,32 @@ function scheduleStateResync() {
     }, 30000);
 }
 
+// --- ONLINE / TYPING / LAST SEEN (added) ---------------------------------------------
+// Only "subscribes" to a contact's presence (what WhatsApp Web does when you open a chat).
+// It never marks YOU as online: the logger stays "unavailable".
+const presenceMap = new Map();     // jid -> { state, lastSeen, at }
+const subscribedAt = new Map();    // jid -> ms
+let selfActivityAt = 0;            // last time your phone did something we can see
+function noteSelfActivity(ts) { const t = ts || Math.floor(Date.now() / 1000); if (t > selfActivityAt) selfActivityAt = t; }
+async function subscribePresence(jids) {
+    if (!sock || !isConnected) return;
+    let sent = 0;
+    for (const jid of jids) {
+        if (!jid || jid.endsWith('@g.us') || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) continue;
+        const last = subscribedAt.get(jid) || 0;
+        if (Date.now() - last < 4 * 60 * 1000) continue;      // at most every 4 minutes per contact
+        if (sent >= 12) break;                                  // and at most 12 per call
+        subscribedAt.set(jid, Date.now());
+        try { await sock.presenceSubscribe(jid); sent++; } catch (e) {}
+        await new Promise(r => setTimeout(r, 400));
+    }
+}
+function getPresence(jids) {
+    const out = {};
+    for (const j of jids) if (presenceMap.has(j)) out[j] = presenceMap.get(j);
+    return { contacts: out, you: { lastActivity: selfActivityAt || null } };
+}
+
 async function getContactAbout(jid) {
     try {
         if (!sock || !isConnected || jid.endsWith('@g.us')) return null;
@@ -1026,6 +1067,8 @@ async function getGroupInfo(jid) {
 }
 
 module.exports = {
+    subscribePresence,
+    getPresence,
     getContactAbout,
     getGroupInfo,
     getAvatar,

@@ -191,3 +191,10 @@ audio.msg-media { width: 260px; max-width: 100%; }
 .photo-viewer { position: fixed; inset: 0; z-index: 10001; background: rgba(0,0,0,.9); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
 .photo-viewer img { max-width: 94vw; max-height: 90vh; border-radius: 6px; }
 .photo-viewer .icon-btn { position: absolute; top: 14px; right: 14px; color: #fff; }
+
+.avatar.is-online::after { content: ''; position: absolute; right: 1px; bottom: 1px; width: 11px; height: 11px; border-radius: 50%; background: #25d366; border: 2px solid var(--md-sys-color-surface, #fff); z-index: 2; }
+.header-presence { font-size: 12px; color: #25d366; font-weight: 500; }
+.pv-typing { color: #25d366; font-style: italic; }
+.self-activity { font-size: 11px; opacity: .7; padding: 0 16px 6px; }
+.avatar.is-online { overflow: visible; }
+.avatar.is-online .avatar-img { border-radius: 50%; }

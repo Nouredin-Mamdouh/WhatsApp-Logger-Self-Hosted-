@@ -2,7 +2,7 @@ const express = require('express');
 const { db } = require('../firebase');
 const { chatsCache, messagesCache, isCacheReady, upsertChat, upsertMessage, getStats, pub, renamedSince } = require('../cache');
 const { VERSION } = require('../config');
-const { getIsConnected, getAvatar, getContactAbout, getGroupInfo } = require('../whatsapp');
+const { getIsConnected, getAvatar, getContactAbout, getGroupInfo, subscribePresence, getPresence } = require('../whatsapp');
 const { clients, enforceConnectionCeiling } = require('../sseManager');
 const { verifyApiToken } = require('../auth');
 
@@ -31,6 +31,13 @@ router.get('/api/avatar/:jid', verifyApiToken, async (req, res) => {
         res.set('Cache-Control', 'private, max-age=86400');
         res.send(Buffer.from(rec.data, 'base64'));
     } catch (e) { res.status(404).end(); }
+});
+
+// Online / typing / last seen for the given chats (added). Subscribes politely, then answers from memory.
+router.get('/api/presence', verifyApiToken, (req, res) => {
+    const jids = String(req.query.jids || '').split(',').filter(Boolean).slice(0, 20);
+    subscribePresence(jids).catch(() => {});
+    res.json(getPresence(jids));
 });
 
 // Contact / group details for the info panel (added)

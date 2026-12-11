@@ -242,3 +242,59 @@ function openPhotoViewer(src) {
         if (el) { el.style.cursor = 'pointer'; el.addEventListener('click', () => { if (activeChatIds && activeChatIds.length) openContactInfo(); }); }
     });
 })();
+
+/* ---- Online / typing / last seen (added) ---- */
+const presenceState = {};
+function presenceText(p) {
+    if (!p) return '';
+    const fresh = Date.now() / 1000 - (p.at || 0) < 120;
+    if (fresh && p.state === 'composing') return 'typing…';
+    if (fresh && p.state === 'recording') return 'recording audio…';
+    if (p.state === 'available' || (fresh && p.state === 'paused')) return 'online';
+    if (p.lastSeen) {
+        const d = new Date(p.lastSeen * 1000), now = new Date();
+        const day = d.toDateString() === now.toDateString() ? 'today' : d.toDateString() === new Date(Date.now() - 864e5).toDateString() ? 'yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+        return `last seen ${day} at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    }
+    return '';
+}
+async function pollPresence() {
+    try {
+        const visible = [...document.querySelectorAll('#contactList .contact-item[id^="chat-"]')].slice(0, 12);
+        const map = {};
+        (_lastAllChats || []).forEach(c => (c.ids || [c.id]).forEach(i => { map['chat-' + c.id.replace(/[^a-zA-Z0-9]/g, '-')] = c.ids || [c.id]; }));
+        const jids = new Set();
+        (activeChatIds || []).forEach(j => jids.add(j));
+        visible.forEach(el => (map[el.id] || []).forEach(j => jids.add(j)));
+        const list = [...jids].filter(j => !j.endsWith('@g.us')).slice(0, 20);
+        if (!list.length || document.hidden) return;
+        const r = await fetch(`${RENDER_BACKEND_URL}/api/presence?jids=${encodeURIComponent(list.join(','))}`, { headers: { 'Authorization': `Bearer ${localStorage.getItem('wp_api_token')}` } });
+        if (!r.ok) return;
+        const data = await r.json();
+        Object.assign(presenceState, data.contacts || {});
+        // chat list: green dot for online
+        visible.forEach(el => {
+            const ids = map[el.id] || [];
+            const p = ids.map(i => presenceState[i]).find(Boolean);
+            const t = presenceText(p);
+            el.querySelector('.avatar')?.classList.toggle('is-online', t === 'online' || /typing|recording/.test(t));
+            const pc = el.querySelector('.preview-content');
+            if (pc) { if (/typing|recording/.test(t)) { if (!pc.dataset.orig) pc.dataset.orig = pc.innerHTML; pc.innerHTML = `<span class="pv-typing">${t}</span>`; } else if (pc.dataset.orig) { pc.innerHTML = pc.dataset.orig; delete pc.dataset.orig; } }
+        });
+        // open chat header
+        if (activeChatIds && activeChatIds.length) {
+            const p = activeChatIds.map(i => presenceState[i]).find(Boolean);
+            const t = presenceText(p);
+            let el = document.getElementById('headerPresence');
+            if (!el) { el = document.createElement('div'); el.id = 'headerPresence'; el.className = 'header-presence'; document.getElementById('headerName').after(el); }
+            el.innerText = t;
+            el.style.display = t ? '' : 'none';
+        }
+        // your own activity (from what your phone does)
+        const me = document.getElementById('selfActivity') || (() => { const d = document.createElement('div'); d.id = 'selfActivity'; d.className = 'self-activity'; const h = document.querySelector('.sidebar-header'); if (h) h.insertAdjacentElement('afterend', d); return d; })();
+        const ya = data.you?.lastActivity;
+        if (me) me.innerText = ya ? (Date.now() / 1000 - ya < 90 ? 'You: active now on your phone' : `You: last active on your phone ${new Date(ya * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`) : '';
+    } catch (e) { /* ignore */ }
+}
+setInterval(pollPresence, 15000);
+setTimeout(pollPresence, 4000);

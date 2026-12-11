@@ -20,6 +20,8 @@ async function openChat(ids, name, el, isGroup, displayId, lastActive) {
     container.innerHTML = `<div class="skel-msg-group"><div class="skeleton skel-bubble skel-left"></div><div class="skeleton skel-bubble skel-right" style="width:60%"></div><div class="skeleton skel-bubble skel-left" style="width:30%"></div></div>`;
     
     await refreshActiveChatUI(true);
+    const hp = document.getElementById('headerPresence'); if (hp) hp.style.display = 'none';
+    if (typeof pollPresence === 'function') setTimeout(pollPresence, 300);
 }
 
 async function refreshActiveChatUI(isInitialOpen = false) {
