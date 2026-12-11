@@ -130,6 +130,9 @@ router.get('/api/chats/stream', verifyApiToken, async (req, res) => {
                 grouped[phone].pinned = Math.max(grouped[phone].pinned || 0, data.pinned || 0) || null;
                 grouped[phone].muteEndTime = Math.max(grouped[phone].muteEndTime || 0, data.muteEndTime || 0) || null;
                 grouped[phone].archived = !!(grouped[phone].archived || data.archived);
+                grouped[phone].blocked = !!(grouped[phone].blocked || data.blocked);
+                grouped[phone].deletedOnPhoneAt = Math.max(grouped[phone].deletedOnPhoneAt || 0, data.deletedOnPhoneAt || 0) || null;
+                grouped[phone].clearedOnPhoneAt = Math.max(grouped[phone].clearedOnPhoneAt || 0, data.clearedOnPhoneAt || 0) || null;
                 if (data.savedName && !grouped[phone].savedName) { grouped[phone].savedName = data.savedName; grouped[phone].displayName = data.savedName; grouped[phone].notifyOnly = false; }
                 if (data.customName) grouped[phone].customName = data.customName;
             }

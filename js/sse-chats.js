@@ -67,13 +67,16 @@ async function loadChats() {
                     rawChatsMap.forEach((d, docId) => {
                         const phone = d.phoneNumber || docId.split('@')[0];
                         if (!groups[phone]) {
-                            groups[phone] = { main: { id: docId, ...d }, ids: [docId], unread: d.unread || 0, pinned: d.pinned || null, muteEndTime: d.muteEndTime || null, archived: !!d.archived, savedName: d.savedName };
+                            groups[phone] = { main: { id: docId, ...d }, ids: [docId], unread: d.unread || 0, pinned: d.pinned || null, muteEndTime: d.muteEndTime || null, archived: !!d.archived, savedName: d.savedName, blocked: !!d.blocked, deletedOnPhoneAt: d.deletedOnPhoneAt || null, clearedOnPhoneAt: d.clearedOnPhoneAt || null };
                         } else {
                             groups[phone].ids.push(docId);
                             groups[phone].unread += d.unread || 0;
                             groups[phone].pinned = Math.max(groups[phone].pinned || 0, d.pinned || 0) || null;
                             groups[phone].muteEndTime = Math.max(groups[phone].muteEndTime || 0, d.muteEndTime || 0) || null;
                             groups[phone].archived = !!(groups[phone].archived || d.archived);
+                            groups[phone].blocked = !!(groups[phone].blocked || d.blocked);
+                            groups[phone].deletedOnPhoneAt = Math.max(groups[phone].deletedOnPhoneAt || 0, d.deletedOnPhoneAt || 0) || null;
+                            groups[phone].clearedOnPhoneAt = Math.max(groups[phone].clearedOnPhoneAt || 0, d.clearedOnPhoneAt || 0) || null;
                             if (d.savedName) groups[phone].savedName = d.savedName;
                             if ((d.lastActive || 0) > (groups[phone].main.lastActive || 0)) {
                                 groups[phone].main = { id: docId, ...d };
@@ -81,7 +84,7 @@ async function loadChats() {
                         }
                     });
                     
-                    const chats = Object.values(groups).map(g => ({...g.main, ids: g.ids, unread: g.unread, pinned: g.pinned, muteEndTime: g.muteEndTime, archived: g.archived, savedName: g.savedName || g.main.savedName, displayName: g.savedName || g.main.displayName, notifyOnly: g.savedName ? false : g.main.notifyOnly})).sort((a,b) => (b.lastActive || 0) - (a.lastActive || 0) || a.id.localeCompare(b.id));
+                    const chats = Object.values(groups).map(g => ({...g.main, ids: g.ids, unread: g.unread, pinned: g.pinned, muteEndTime: g.muteEndTime, archived: g.archived, blocked: g.blocked, deletedOnPhoneAt: g.deletedOnPhoneAt, clearedOnPhoneAt: g.clearedOnPhoneAt, savedName: g.savedName || g.main.savedName, displayName: g.savedName || g.main.displayName, notifyOnly: g.savedName ? false : g.main.notifyOnly})).sort((a,b) => (b.lastActive || 0) - (a.lastActive || 0) || a.id.localeCompare(b.id));
                     await saveCachedChats(chats);
                     renderChatList(chats);
                 }
@@ -223,13 +226,21 @@ function renderChatListNow(chats) {
         badge.classList.toggle('muted', !!muted);
         let icons = el.querySelector('.chat-icons');
         if (!icons) { icons = document.createElement('span'); icons.className = 'chat-icons'; el.querySelector('.preview-text').insertBefore(icons, badge); }
-        icons.innerHTML = (muted ? '<span class="material-symbols-rounded" title="Muted">notifications_off</span>' : '') + (c.pinned ? '<span class="material-symbols-rounded" title="Pinned">keep</span>' : '');
+        const fmtD = (t) => new Date(t * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        const deleted = c.deletedOnPhoneAt && c.deletedOnPhoneAt >= (c.lastActive || 0);
+        const cleared = !deleted && c.clearedOnPhoneAt && c.clearedOnPhoneAt >= (c.lastActive || 0);
+        icons.innerHTML = (c.blocked ? '<span class="material-symbols-rounded st-block" title="You blocked this contact">block</span>' : '')
+            + (deleted ? `<span class="material-symbols-rounded st-del" title="Chat deleted on your phone (${fmtD(c.deletedOnPhoneAt)}) — kept here">delete</span>` : '')
+            + (cleared ? `<span class="material-symbols-rounded st-del" title="Chat cleared on your phone (${fmtD(c.clearedOnPhoneAt)}) — kept here">mop</span>` : '')
+            + (muted ? '<span class="material-symbols-rounded" title="Muted">notifications_off</span>' : '')
+            + (c.pinned ? '<span class="material-symbols-rounded" title="Pinned">keep</span>' : '');
+        el.dataset.status = [c.blocked ? 'Blocked by you' : '', deleted ? `Deleted on your phone ${fmtD(c.deletedOnPhoneAt)}` : '', cleared ? `Cleared on your phone ${fmtD(c.clearedOnPhoneAt)}` : ''].filter(Boolean).join(' · ');
         el.classList.toggle('is-muted', !!muted);
         timeSpan.classList.toggle('has-unread', unread > 0 && !muted);
 
         if (activeChatId && c.ids.includes(activeChatId)) {
             const baseId = c.phoneNumber || c.id;
-            document.getElementById('headerId').innerText = `${baseId} • ${formatLastActive(c.lastActive)}`;
+            document.getElementById('headerId').innerText = `${baseId} • ${formatLastActive(c.lastActive)}${el.dataset.status ? ' • ' + el.dataset.status : ''}`;
         }
     });
 

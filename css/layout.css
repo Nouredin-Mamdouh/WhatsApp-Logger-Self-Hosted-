@@ -178,3 +178,5 @@ audio.msg-media { width: 260px; max-width: 100%; }
 .call-card.missed .call-card-icon { color: #ea0038; }
 .call-card-title { font-size: 15px; font-weight: 500; }
 .call-card-sub { font-size: 13px; opacity: .75; }
+.chat-icons .st-block { color: #ea0038; }
+.chat-icons .st-del { color: #e67e22; }

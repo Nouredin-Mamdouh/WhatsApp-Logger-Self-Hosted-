@@ -323,6 +323,14 @@ function saveCallRecord({ callId, peer, incoming, video, result, duration, start
     console.log(`System: Call history record (${incoming ? 'incoming' : 'outgoing'}, ${result || 'unknown'}, ${dur}s, raw start ${startTime || '-'}, recorded ${endTime || '-'}) logged.`);
 }
 function onSyncAction(sa) {
+    const v = sa?.syncAction?.value;
+    if (v?.clearChatAction) {
+        const jid = (sa.index || [])[1];
+        const ts = toNum(v.timestamp || sa.syncAction?.timestamp);
+        const at = ts ? (ts > 1e11 ? Math.floor(ts / 1000) : ts) : Math.floor(Date.now() / 1000);
+        if (jid && chatsCache.has(jid) && (chatsCache.get(jid).clearedOnPhoneAt || 0) < at) upsertChat(jid, { clearedOnPhoneAt: at });
+        return;
+    }
     const rec = sa?.syncAction?.value?.callLogAction?.callLogRecord;
     if (!rec) return;
     const me = (sock?.user?.id || '').split(':')[0].split('@')[0];
@@ -628,6 +636,38 @@ async function startWhatsApp() {
         try { applyUnread(list.filter(c => c.unreadCount === 0 || c.unreadCount === -1)); } catch (e) { /* ignore */ }
         try { applyChatState(list); } catch (e) { /* ignore */ }
     });
+    // You deleted a whole chat on your phone: keep everything here, just mark it
+    sock.ev.on('chats.delete', (ids) => {
+        const now = Math.floor(Date.now() / 1000);
+        for (const id of ids || []) {
+            const c = chatsCache.get(id);
+            if (c && !c.deletedOnPhoneAt) { upsertChat(id, { deletedOnPhoneAt: now }); console.log('System: A chat was deleted on the phone (kept here).'); }
+        }
+    });
+    // Blocks you made (WhatsApp never tells anyone that THEY were blocked)
+    const applyBlocks = (jids, blocked) => {
+        const users = new Set((jids || []).map(j => String(j).split('@')[0].split(':')[0]));
+        chatsCache.forEach((c, id) => {
+            const u = id.split('@')[0];
+            if (users.has(u) || (c.phoneNumber && users.has(c.phoneNumber))) {
+                if (!!c.blocked !== blocked) upsertChat(id, { blocked, blockedChangedAt: Math.floor(Date.now() / 1000) });
+            }
+        });
+    };
+    sock.ev.on('blocklist.set', ({ blocklist }) => applyBlocks(blocklist, true));
+    sock.ev.on('blocklist.update', ({ blocklist, type }) => applyBlocks(blocklist, type === 'add'));
+    setTimeout(async () => {
+        try {
+            const list = await sock.fetchBlocklist();
+            const users = new Set(list.map(j => String(j).split('@')[0]));
+            chatsCache.forEach((c, id) => {
+                const isB = users.has(id.split('@')[0]) || (c.phoneNumber && users.has(c.phoneNumber));
+                if (!!c.blocked !== isB) upsertChat(id, { blocked: isB });
+            });
+            console.log(`System: Blocklist loaded (${list.length}).`);
+        } catch (e) { /* ignore */ }
+    }, 20000);
+
     sock.ev.on('chats.upsert', (list) => { try { applyUnread(list); applyChatState(list); } catch (e) { /* ignore */ } });
     sock.ev.on('messaging-history.set', ({ chats }) => { try { applyUnread(chats); } catch (e) { /* ignore */ } });
 
