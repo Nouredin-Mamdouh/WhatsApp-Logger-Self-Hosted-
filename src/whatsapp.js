@@ -639,13 +639,20 @@ async function startWhatsApp() {
     sock.ev.on('chats.update', (list) => {
         try { applyUnread(list.filter(c => c.unreadCount === 0 || c.unreadCount === -1)); } catch (e) { /* ignore */ }
         try { applyChatState(list); } catch (e) { /* ignore */ }
+        // live (not a resync replay): you pinned / muted / archived / opened a chat on your phone or WhatsApp Web
+        try {
+            if (!resyncing && (list || []).some(c => 'pinned' in c || 'muteEndTime' in c || 'archived' in c || c.unreadCount === 0 || c.unreadCount === -1)) {
+                const what = (list || []).some(c => c.unreadCount === 0) ? 'read a chat' : (list || []).some(c => 'pinned' in c) ? 'pinned a chat' : (list || []).some(c => 'muteEndTime' in c) ? 'muted a chat' : 'changed a chat';
+                noteSelfActivity(undefined, what);
+            }
+        } catch (e) { /* ignore */ }
     });
     // You deleted a whole chat on your phone: keep everything here, just mark it
     sock.ev.on('chats.delete', (ids) => {
         const now = Math.floor(Date.now() / 1000);
         for (const id of ids || []) {
             const c = chatsCache.get(id);
-            if (c && !c.deletedOnPhoneAt) { upsertChat(id, { deletedOnPhoneAt: now }); console.log('System: A chat was deleted on the phone (kept here).'); }
+            if (c && !c.deletedOnPhoneAt) { upsertChat(id, { deletedOnPhoneAt: now }); console.log('System: A chat was deleted on the phone (kept here).'); if (!resyncing) noteSelfActivity(now, 'deleted a chat'); }
         }
     });
     // Blocks you made (WhatsApp never tells anyone that THEY were blocked)

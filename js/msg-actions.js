@@ -296,7 +296,9 @@ async function pollPresence() {
         if (me) {
             const d = ya ? new Date(ya * 1000) : null;
             const when = d ? (d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : '';
-            me.innerHTML = `<span class="material-symbols-rounded">person</span>` + (ya ? (Date.now() / 1000 - ya < 90 ? 'You: active now on WhatsApp' : `You: last active on WhatsApp ${when}`) : 'You: no activity seen yet');
+            const what = data.you?.what ? ` (${data.you.what})` : '';
+            me.innerHTML = `<span class="material-symbols-rounded">person</span>` + (ya ? (Date.now() / 1000 - ya < 90 ? `You: active now on WhatsApp${what}` : `You: last active on WhatsApp ${when}${what}`) : 'You: no activity seen yet');
+            me.title = 'Based on what the logger can see: messages you send, chats you read, calls you make or answer, and chats you pin, mute or delete. Scrolling or just looking without reading new messages is not visible to it.';
         }
     } catch (e) { /* ignore */ }
 }
