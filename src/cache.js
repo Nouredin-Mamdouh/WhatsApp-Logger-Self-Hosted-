@@ -481,6 +481,7 @@ async function warmCache() {
         let msgCount = 0;
         messagesCache.forEach(m => { msgCount += m.size; });
         console.log(`System: Cache warm. ${chatsCache.size} chats, ${msgCount} messages.`);
+        try { repairCallTimes(); } catch (e) { console.error('System: Call repair failed:', e.message); }
 
         deferredDeletes.splice(0).forEach(fn => fn());
         await saveSnapshot();
@@ -513,7 +514,29 @@ async function shutdown() {
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
+// Repair call entries saved by older versions (start was saved as the time the record arrived,
+// i.e. the END of the call, and accepted incoming calls got a wrong "ended" time)
+function repairCallTimes() {
+    let fixed = 0;
+    messagesCache.forEach((msgs, chatId) => {
+        msgs.forEach((m, id) => {
+            if (m.type !== 'call' || m.timesFixed === 2) return;
+            if (m.call === 'logged' && m.callStart) {
+                const dur = m.callDuration || 0;
+                const end = m.callStart;
+                upsertMessage(chatId, id, { callStart: end - dur, callEnd: end, timestamp: end - dur, timesFixed: 2 });
+                fixed++;
+            } else if ((m.call === 'ended' || m.call === 'accept') && m.answeredAt) {
+                upsertMessage(chatId, id, { callEnd: null, callDuration: 0, text: (m.text || '').replace(/ · [^-]*(?= ---\])/, ''), timesFixed: 2 });
+                fixed++;
+            }
+        });
+    });
+    if (fixed) console.log(`System: Repaired times on ${fixed} older call entr${fixed === 1 ? 'y' : 'ies'}.`);
+}
+
 module.exports = {
+    repairCallTimes,
     isQuotaError,
     chatsCache,
     messagesCache,

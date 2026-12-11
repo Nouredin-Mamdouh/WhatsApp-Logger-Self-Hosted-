@@ -90,7 +90,8 @@ function renderMsgs(map) {
         if (isSamePrev && isSameNext) div.classList.add('group-mid'); else if (isSamePrev) div.classList.add('group-bot'); else if (isSameNext) div.classList.add('group-top');
         
         const showSenderName = !m.fromMe && isCurrentChatGroup && m.senderName && m.senderName !== "Unknown" && !isSamePrev; 
-        div.id = `msg-${m.timestamp}`; div.dataset.date = dateStr;
+        div.id = `msg-${m.timestamp}`; div.dataset.date = dateStr; div.dataset.mid = m.id;
+        if (typeof selectedMsgIds !== 'undefined' && selectedMsgIds.has(m.id)) div.classList.add('selected');
 
         if (m.deleted) div.classList.add('msg-deleted');
         const latestEdit = Array.isArray(m.edits) && m.edits.length ? m.edits[m.edits.length - 1].text : null;
@@ -124,7 +125,7 @@ function renderMsgs(map) {
         const callIcon = m.type === 'call' ? callIconHtml(m) : '';
         const ticks = (m.fromMe && m.type !== 'call') ? tickHtml(m) : '';
 
-        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${callInfo}${editsHtml}<div class="msg-meta">${date.toLocaleTimeString([], timeFmt)}${ticks}</div>`;
+        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}<div class="msg-text">${callIcon}${formattedText || 'Media'}</div>${callInfo}${editsHtml}<div class="msg-meta">${m.starred ? '<span class="material-symbols-rounded msg-star">star</span>' : ''}${m.edits && m.edits.length ? '<span class="msg-edited-tag">Edited</span>' : ''}${date.toLocaleTimeString([], timeFmt)}${ticks}</div>`;
         if (currentGroup) currentGroup.appendChild(div);
     });
 

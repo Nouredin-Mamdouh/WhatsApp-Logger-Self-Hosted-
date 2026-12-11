@@ -246,9 +246,9 @@ function logCall(call) {
     if (call.status === 'terminate') {
         if (existing && (existing.call === 'ended' || /Missed|Declined|Ended/.test(existing.text))) return;
         if (existing?.call === 'accept') {
-            const endedAt = evTs;
-            const dur = existing.answeredAt ? Math.max(0, endedAt - existing.answeredAt) : 0;
-            upsertMessage(chatId, id, { text: `[--- Answered ${kind}${dur ? ' · ' + fmtDuration(dur) : ''} ---]`, call: 'ended', callEnd: endedAt, callDuration: existing.callDuration || dur });
+            // The phone took the call; this device only sees it leave. The real length arrives later
+            // in the phone's call-history record (if WhatsApp sends one).
+            upsertMessage(chatId, id, { call: 'ended' });
             return;
         }
         call = { ...call, status: 'timeout' };
@@ -294,20 +294,28 @@ function callLabel({ incoming, video, result, duration }) {
     const d = fmtDuration(duration);
     return `[--- ${text}${d ? ' · ' + d : ''} ---]`;
 }
-function saveCallRecord({ callId, peer, incoming, video, result, duration, startTime }) {
+function saveCallRecord({ callId, peer, incoming, video, result, duration, startTime, endTime }) {
     if (!callId || !peer || peer === 'status@broadcast') return;
     const id = `call-${callId}`;
-    const ts = startTime ? (startTime > 1e11 ? Math.floor(startTime / 1000) : startTime) : Math.floor(Date.now() / 1000);
+    const now = Math.floor(Date.now() / 1000);
+    const toSec = (t) => (t ? (t > 1e11 ? Math.floor(t / 1000) : Math.floor(t)) : 0);
+    const dur = duration || 0;
+    // The phone writes this record when the call ENDS. Its own start time is often missing or wrong,
+    // so: end = when the phone recorded it, start = end - duration.
+    let end = toSec(endTime) || now;
+    if (end > now + 60) end = now;
+    let start = toSec(startTime);
+    if (!start || start > end || Math.abs(start + dur - end) > 120) start = end - dur;
     const found = findMessageAnywhere(id);
     const chatId = found?.chatId || peer;
-    const text = callLabel({ incoming, video, result, duration });
+    const text = callLabel({ incoming, video, result, duration: dur });
     upsertMessage(chatId, id, {
         id, type: 'call', text, senderId: chatId, senderName: incoming ? 'Call' : 'Me',
-        timestamp: found?.msg?.timestamp || ts, fromMe: !incoming, call: 'logged', callDuration: duration || 0,
-        callStart: ts, callEnd: ts + (duration || 0), video: !!video, callResult: result || null
+        timestamp: start, fromMe: !incoming, call: 'logged', callDuration: dur,
+        callStart: start, callEnd: end, video: !!video, callResult: result || null, timesFixed: 2
     });
-    upsertChat(chatId, { id: chatId, lastActive: ts, preview: text });
-    console.log(`System: Call history record (${incoming ? 'incoming' : 'outgoing'}, ${result || 'unknown'}) logged.`);
+    upsertChat(chatId, { id: chatId, lastActive: Math.max(end, chatsCache.get(chatId)?.lastActive || 0), preview: text });
+    console.log(`System: Call history record (${incoming ? 'incoming' : 'outgoing'}, ${result || 'unknown'}, ${dur}s, raw start ${startTime || '-'}, recorded ${endTime || '-'}) logged.`);
 }
 function onSyncAction(sa) {
     const rec = sa?.syncAction?.value?.callLogAction?.callLogRecord;
@@ -320,7 +328,8 @@ function onSyncAction(sa) {
     const peer = rec.groupJid || other || (!isMe(rec.callCreatorJid) ? rec.callCreatorJid : null) || idx;
     saveCallRecord({
         callId: rec.callId, peer, incoming: !!rec.isIncoming, video: !!rec.isVideo,
-        result: CALL_RESULTS[rec.callResult ?? -1], duration: toNum(rec.duration), startTime: toNum(rec.startTime)
+        result: CALL_RESULTS[rec.callResult ?? -1], duration: toNum(rec.duration), startTime: toNum(rec.startTime),
+        endTime: toNum(sa?.syncAction?.timestamp)
     });
 }
 // Some WhatsApp versions instead drop a "call log" message into the chat.

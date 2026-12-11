@@ -1,0 +1,163 @@
+/* msg-actions.js (added): hold / right-click a message to select it, like WhatsApp.
+   Top bar: message info (sent / delivered / seen), star (only in this app), copy.
+   Nothing here is ever sent to WhatsApp. */
+const selectedMsgIds = new Set();
+
+function msgById(id) { return (currentMessages || []).find(m => m.id === id); }
+function fmtFull(ts) { return ts ? new Date(ts * 1000).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'; }
+function plainText(m) {
+    const t = (Array.isArray(m.edits) && m.edits.length ? m.edits[m.edits.length - 1].text : m.text) || '';
+    return t.replace(/\[--- (.*?) ---\]/g, '[$1]');
+}
+
+function updateSelBar() {
+    const bar = document.getElementById('selBar');
+    const n = selectedMsgIds.size;
+    bar.classList.toggle('hidden', n === 0);
+    document.getElementById('selCount').innerText = n;
+    document.getElementById('selInfoBtn').style.display = n === 1 ? '' : 'none';
+    const all = [...selectedMsgIds].map(msgById).filter(Boolean);
+    const allStarred = all.length && all.every(m => m.starred);
+    document.getElementById('selStarIcon').innerText = allStarred ? 'star_half' : 'star';
+    document.getElementById('selStarBtn').title = allStarred ? 'Unstar' : 'Star';
+}
+function toggleSelect(id) {
+    if (!id) return;
+    if (selectedMsgIds.has(id)) selectedMsgIds.delete(id); else selectedMsgIds.add(id);
+    document.querySelectorAll(`.msg-bubble[data-mid="${CSS.escape(id)}"]`).forEach(el => el.classList.toggle('selected', selectedMsgIds.has(id)));
+    updateSelBar();
+}
+function clearSelection() {
+    selectedMsgIds.clear();
+    document.querySelectorAll('.msg-bubble.selected').forEach(el => el.classList.remove('selected'));
+    updateSelBar();
+}
+
+async function copySelected() {
+    const msgs = [...selectedMsgIds].map(msgById).filter(Boolean).sort((a, b) => a.timestamp - b.timestamp);
+    const name = document.getElementById('headerName').innerText;
+    const lines = msgs.map(m => {
+        const when = new Date(m.timestamp * 1000).toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        const who = m.fromMe ? 'You' : (m.senderName && m.senderName !== 'Unknown' && m.senderName !== 'Call' ? m.senderName : name);
+        return msgs.length === 1 ? plainText(m) : `[${when}] ${who}: ${plainText(m)}`;
+    });
+    try { await navigator.clipboard.writeText(lines.join('\n')); showToast(`Copied ${msgs.length} message${msgs.length > 1 ? 's' : ''}`); }
+    catch (e) { showToast('Copy failed'); }
+    clearSelection();
+}
+
+async function starSelected() {
+    const ids = [...selectedMsgIds];
+    const msgs = ids.map(msgById).filter(Boolean);
+    const starred = !(msgs.length && msgs.every(m => m.starred));
+    try {
+        const res = await fetch(`${RENDER_BACKEND_URL}/api/star`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('wp_api_token')}` }, body: JSON.stringify({ ids, starred }) });
+        if (!res.ok) throw new Error();
+        msgs.forEach(m => { m.starred = starred; });
+        document.querySelectorAll('.msg-bubble.selected .msg-meta').forEach(meta => {
+            const ex = meta.querySelector('.msg-star');
+            if (starred && !ex) meta.insertAdjacentHTML('afterbegin', '<span class="material-symbols-rounded msg-star">star</span>');
+            if (!starred && ex) ex.remove();
+        });
+        showToast(starred ? 'Starred (only in this app)' : 'Unstarred');
+    } catch (e) { showToast('Could not star'); }
+    clearSelection();
+}
+
+function showMsgInfo() {
+    const m = msgById([...selectedMsgIds][0]);
+    if (!m) return;
+    const rows = [];
+    if (m.fromMe) {
+        rows.push(['Sent', fmtFull(m.timestamp)]);
+        if (m.type !== 'call') {
+            rows.push(['Delivered', m.deliveredAt ? fmtFull(m.deliveredAt) : ((m.status || 0) >= 3 ? 'Yes (time not recorded)' : 'Not yet')]);
+            rows.push(['Seen', m.readAt ? fmtFull(m.readAt) : ((m.status || 0) >= 4 ? 'Yes (time not recorded)' : 'Not yet')]);
+        }
+    } else {
+        rows.push(['Received', fmtFull(m.timestamp)]);
+        if (m.senderName && m.senderName !== 'Unknown') rows.push(['From', m.senderName]);
+    }
+    if (m.type === 'call') {
+        if (m.callStart) rows.push(['Call started', fmtFull(m.callStart)]);
+        if (m.answeredAt) rows.push(['Answered', fmtFull(m.answeredAt)]);
+        if (m.callEnd && m.callDuration) rows.push(['Call ended', fmtFull(m.callEnd)]);
+        if (m.callDuration) rows.push(['Duration', `${Math.floor(m.callDuration / 60)} min ${m.callDuration % 60} s`]);
+        rows.push(['Type', m.video ? 'Video call' : 'Voice call']);
+    }
+    if (Array.isArray(m.edits) && m.edits.length) rows.push(['Edited', `${m.edits.length} time${m.edits.length > 1 ? 's' : ''}, last ${fmtFull(m.edits[m.edits.length - 1].ts)}`]);
+    if (m.deleted) rows.push(['Deleted', `${m.fromMe ? 'by you' : 'by them'}${m.deletedAt ? ' · ' + fmtFull(m.deletedAt) : ''}`]);
+    if (m.starred) rows.push(['Starred', fmtFull(m.starredAt)]);
+    const ov = document.createElement('div');
+    ov.className = 'msg-info-overlay';
+    ov.innerHTML = `<div class="msg-info-card"><div class="msg-info-head"><span>Message info</span><button class="icon-btn" aria-label="Close"><span class="material-symbols-rounded">close</span></button></div>
+        <div class="msg-info-preview">${escapeHTML(plainText(m)).slice(0, 400) || '<i>Media</i>'}</div>
+        ${rows.map(r => `<div class="msg-info-row"><span>${r[0]}</span><b>${escapeHTML(String(r[1]))}</b></div>`).join('')}
+        ${m.fromMe && m.type !== 'call' ? '<div class="msg-info-note">Delivered/Seen times are recorded from when the logger was linked.</div>' : ''}</div>`;
+    ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('button')) ov.remove(); });
+    document.body.appendChild(ov);
+    clearSelection();
+}
+
+function showToast(text) {
+    let t = document.getElementById('msgToast');
+    if (!t) { t = document.createElement('div'); t.id = 'msgToast'; t.className = 'msg-toast'; document.body.appendChild(t); }
+    t.innerText = text; t.classList.add('show');
+    clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+/* Starred page */
+async function openStarredPage() {
+    clearSelection();
+    activeChatId = null; activeChatIds = [];
+    document.getElementById('headerName').innerText = 'Starred messages';
+    document.getElementById('headerId').innerText = 'Only saved in this app';
+    document.getElementById('headerAvatar').innerHTML = '<span class="material-symbols-rounded">star</span>';
+    document.getElementById('chatHeaderContent').style.opacity = '1';
+    if (window.matchMedia('(max-width: 768px)').matches) {
+        window.history.pushState({ chatOpen: true }, "");
+        document.getElementById('sidebar').classList.add('inactive');
+        document.getElementById('chatArea').classList.add('active');
+    }
+    const c = document.getElementById('messagesContainer');
+    c.innerHTML = '<div class="empty-state"><p>Loading…</p></div>';
+    try {
+        const res = await fetch(`${RENDER_BACKEND_URL}/api/starred`, { headers: { 'Authorization': `Bearer ${localStorage.getItem('wp_api_token')}` } });
+        const list = await res.json();
+        if (!list.length) { c.innerHTML = '<div class="empty-state"><p>No starred messages yet.<br>Hold a message and tap the star.</p></div>'; return; }
+        c.innerHTML = '<div class="calls-list">' + list.map(m => `<div class="call-row ripple-surface" data-chat="${escapeHTML(m.chatId)}">
+            <div class="avatar">${escapeHTML((m.chatName || '?')[0]).toUpperCase()}</div>
+            <div class="call-main"><div class="call-name">${m.fromMe ? 'You' : escapeHTML(m.senderName && m.senderName !== 'Unknown' ? m.senderName : m.chatName)} &middot; <span style="opacity:.7;font-weight:400">${escapeHTML(m.chatName)}</span></div>
+            <div class="call-sub" style="white-space:normal">${escapeHTML(plainText(m)).slice(0, 300)}</div>
+            <div class="call-sub">${fmtFull(m.timestamp)}</div></div>
+            <span class="material-symbols-rounded" style="color:#f5b400">star</span></div>`).join('') + '</div>';
+        c.querySelectorAll('.call-row').forEach(row => row.addEventListener('click', () => {
+            const el = document.getElementById('chat-' + row.dataset.chat.replace(/[^a-zA-Z0-9]/g, '-'));
+            if (el) el.click();
+        }));
+    } catch (e) { c.innerHTML = '<div class="empty-state"><p>Could not load starred messages</p></div>'; }
+}
+
+/* Gestures: hold (touch or mouse) or right-click selects; while selecting, a tap toggles */
+(function () {
+    const c = document.getElementById('messagesContainer');
+    let timer = null, startX = 0, startY = 0, longFired = false;
+    const bubbleOf = (e) => e.target.closest && e.target.closest('.msg-bubble[data-mid]');
+    c.addEventListener('pointerdown', e => {
+        const b = bubbleOf(e); if (!b || e.button === 2) return;
+        if (e.target.closest('a, audio, video, details, summary')) return;
+        longFired = false; startX = e.clientX; startY = e.clientY;
+        timer = setTimeout(() => { longFired = true; toggleSelect(b.dataset.mid); if (navigator.vibrate) navigator.vibrate(20); }, 450);
+    });
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    c.addEventListener('pointerup', cancel);
+    c.addEventListener('pointercancel', cancel);
+    c.addEventListener('pointermove', e => { if (timer && (Math.abs(e.clientX - startX) > 8 || Math.abs(e.clientY - startY) > 8)) cancel(); });
+    c.addEventListener('click', e => {
+        const b = bubbleOf(e); if (!b) return;
+        if (longFired) { longFired = false; e.preventDefault(); return; }
+        if (selectedMsgIds.size > 0 && !e.target.closest('a, audio, video, summary')) { e.preventDefault(); toggleSelect(b.dataset.mid); }
+    });
+    c.addEventListener('contextmenu', e => { const b = bubbleOf(e); if (!b) return; e.preventDefault(); toggleSelect(b.dataset.mid); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && selectedMsgIds.size) clearSelection(); });
+})();

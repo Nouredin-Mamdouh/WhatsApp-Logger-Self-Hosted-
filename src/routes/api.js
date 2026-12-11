@@ -1,6 +1,6 @@
 const express = require('express');
 const { db } = require('../firebase');
-const { chatsCache, messagesCache, isCacheReady, upsertChat, getStats, pub, renamedSince } = require('../cache');
+const { chatsCache, messagesCache, isCacheReady, upsertChat, upsertMessage, getStats, pub, renamedSince } = require('../cache');
 const { VERSION } = require('../config');
 const { getIsConnected } = require('../whatsapp');
 const { clients, enforceConnectionCeiling } = require('../sseManager');
@@ -20,6 +20,29 @@ router.get('/api/health', verifyApiToken, (req, res) => {
         whatsappConnected: getIsConnected(),
         ...getStats()
     });
+});
+
+// Star / unstar messages. Stored only in this logger, never sent to WhatsApp. (added)
+router.post('/api/star', verifyApiToken, (req, res) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+    const starred = !!req.body?.starred;
+    let n = 0;
+    messagesCache.forEach((msgs, chatId) => {
+        ids.forEach(id => { if (msgs.has(id)) { upsertMessage(chatId, id, { starred, starredAt: starred ? Math.floor(Date.now() / 1000) : null }); n++; } });
+    });
+    res.json({ ok: true, updated: n });
+});
+router.get('/api/starred', verifyApiToken, (req, res) => {
+    const out = [];
+    messagesCache.forEach((msgs, chatId) => {
+        msgs.forEach(m => {
+            if (!m.starred) return;
+            const c = chatsCache.get(chatId) || {};
+            out.push({ ...m, chatId, chatName: c.customName || c.displayName || c.phoneNumber || chatId.split('@')[0] });
+        });
+    });
+    out.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    res.json(out);
 });
 
 // Every logged call across all chats, newest first (added)

@@ -106,7 +106,8 @@ function renderChatList(chats) {
 }
 function renderChatListNow(chats) {
     // Like WhatsApp: only chats that actually have messages (address-book contacts without any are hidden)
-    chats = (chats || []).filter(c => c.lastActive || (activeChatId && (c.ids || []).includes(activeChatId)));
+    chats = (chats || []).filter(c => (c.lastActive || (activeChatId && (c.ids || []).includes(activeChatId)))
+        && !String(c.id).endsWith('@newsletter') && c.id !== 'status@broadcast' && !String(c.id).endsWith('@broadcast'));
     const list = document.getElementById('contactList');
     
     if (chats.length === 0) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'walogger-4.5.8-n7'; // Bumped to pick up theme-sync + new icons
+const CACHE_NAME = 'walogger-4.5.8-n8'; // Bumped to pick up theme-sync + new icons
 const FONT_CACHE = 'walogger-fonts-4.5.8'; // New cache specifically for offline Google Fonts
 const ASSETS = [
     './',
@@ -23,6 +23,7 @@ const ASSETS = [
     './js/sse-chats.js',
     './js/sse-sync.js',
     './js/chat-ui.js',
+    './js/msg-actions.js',
     './js/calendar.js',
     './js/chat-actions.js',
     './js/maintenance.js',
