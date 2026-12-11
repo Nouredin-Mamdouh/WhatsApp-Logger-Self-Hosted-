@@ -519,18 +519,23 @@ process.on('SIGINT', shutdown);
 function repairCallTimes() {
     let fixed = 0;
     messagesCache.forEach((msgs, chatId) => {
+        // Accepted incoming calls: the "end" seen here was only the hand-over to the phone
         msgs.forEach((m, id) => {
-            if (m.type !== 'call' || m.timesFixed === 2) return;
-            if (m.call === 'logged' && m.callStart) {
-                const dur = m.callDuration || 0;
-                const end = m.callStart;
-                upsertMessage(chatId, id, { callStart: end - dur, callEnd: end, timestamp: end - dur, timesFixed: 2 });
-                fixed++;
-            } else if ((m.call === 'ended' || m.call === 'accept') && m.answeredAt) {
-                upsertMessage(chatId, id, { callEnd: null, callDuration: 0, text: (m.text || '').replace(/ · [^-]*(?= ---\])/, ''), timesFixed: 2 });
+            if (m.type === 'call' && (m.call === 'ended' || m.call === 'accept') && m.answeredAt && m.callEnd && !m.callDuration) {
+                upsertMessage(chatId, id, { callEnd: null });
                 fixed++;
             }
         });
+        // A chat's "last active" can't be later than its newest message
+        const c = chatsCache.get(chatId);
+        if (c && msgs.size) {
+            let newest = null;
+            msgs.forEach(m => { if (!newest || (m.timestamp || 0) > (newest.timestamp || 0)) newest = m; });
+            if (newest && (c.lastActive || 0) > (newest.timestamp || 0) + 60) {
+                upsertChat(chatId, { lastActive: newest.timestamp, preview: newest.text, previewFromMe: !!newest.fromMe });
+                fixed++;
+            }
+        }
     });
     // Chats with no name: use the sender name seen on their messages
     chatsCache.forEach((c, chatId) => {
@@ -540,7 +545,7 @@ function repairCallTimes() {
         const named = [...msgs.values()].reverse().find(m => !m.fromMe && m.senderName && !['Unknown', 'Call', 'Me'].includes(m.senderName));
         if (named) upsertChat(chatId, { displayName: named.senderName, notifyOnly: true });
     });
-    if (fixed) console.log(`System: Repaired times on ${fixed} older call entr${fixed === 1 ? 'y' : 'ies'}.`);
+    if (fixed) console.log(`System: Repaired ${fixed} call/chat time entr${fixed === 1 ? 'y' : 'ies'}.`);
 }
 
 module.exports = {

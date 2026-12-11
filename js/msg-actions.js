@@ -165,7 +165,7 @@ async function openStarredPage() {
 
 /* Old cached data (e.g. call times before a fix) is dropped once so the viewer reloads it from the server */
 (function () {
-    const DATA_VERSION = '9';
+    const DATA_VERSION = '10';
     const orig = startAppSync;
     startAppSync = async function () {
         if (localStorage.getItem('wp_data_v') !== DATA_VERSION) {

@@ -302,19 +302,24 @@ function saveCallRecord({ callId, peer, incoming, video, result, duration, start
     const dur = duration || 0;
     // The phone writes this record when the call ENDS. Its own start time is often missing or wrong,
     // so: end = when the phone recorded it, start = end - duration.
-    let end = toSec(endTime) || now;
-    if (end > now + 60) end = now;
+    // The record's own start time is correct (it matches what WhatsApp shows). Only if it is missing
+    // fall back to "recorded at minus duration".
     let start = toSec(startTime);
-    if (!start || start > end || Math.abs(start + dur - end) > 120) start = end - dur;
+    if (!start || start < 1577836800 || start > now + 60) {
+        const rec = toSec(endTime) || now;
+        start = Math.min(rec, now) - dur;
+    }
+    const end = start + dur;
     const found = findMessageAnywhere(id);
     const chatId = found?.chatId || peer;
     const text = callLabel({ incoming, video, result, duration: dur });
     upsertMessage(chatId, id, {
         id, type: 'call', text, senderId: chatId, senderName: incoming ? 'Call' : 'Me',
         timestamp: start, fromMe: !incoming, call: 'logged', callDuration: dur,
-        callStart: start, callEnd: end, video: !!video, callResult: result || null, timesFixed: 2
+        callStart: start, callEnd: end, video: !!video, callResult: result || null, timesFixed: 3
     });
-    upsertChat(chatId, { id: chatId, lastActive: Math.max(end, chatsCache.get(chatId)?.lastActive || 0), preview: text });
+    const prev = chatsCache.get(chatId) || {};
+    if (start >= (prev.lastActive || 0)) upsertChat(chatId, { id: chatId, lastActive: start, preview: text, previewFromMe: !incoming });
     console.log(`System: Call history record (${incoming ? 'incoming' : 'outgoing'}, ${result || 'unknown'}, ${dur}s, raw start ${startTime || '-'}, recorded ${endTime || '-'}) logged.`);
 }
 function onSyncAction(sa) {
@@ -865,7 +870,7 @@ function scheduleStateResync() {
     if (stateResynced) return;
     stateResynced = true;
     setTimeout(() => {
-        resyncContacts().then(r => console.log(`System: Chat state resynced (${r.received} contacts).`))
+        resyncContacts().then(r => { console.log(`System: Chat state resynced (${r.received} contacts).`); setTimeout(() => { try { require('./cache').repairCallTimes(); } catch (e) {} }, 5000); })
             .catch(e => { console.log('System: Chat state resync skipped:', e.message); stateResynced = false; });
     }, 30000);
 }
