@@ -96,7 +96,17 @@ async function loadChats() {
     connectChatsStream();
 }
 
+let _pendingChats = null, _renderQueued = false;
 function renderChatList(chats) {
+    // Many updates can arrive at once (each new message, each read receipt). Draw once per frame.
+    _pendingChats = chats;
+    if (_renderQueued) return;
+    _renderQueued = true;
+    requestAnimationFrame(() => { _renderQueued = false; const c = _pendingChats; _pendingChats = null; renderChatListNow(c); });
+}
+function renderChatListNow(chats) {
+    // Like WhatsApp: only chats that actually have messages (address-book contacts without any are hidden)
+    chats = (chats || []).filter(c => c.lastActive || (activeChatId && (c.ids || []).includes(activeChatId)));
     const list = document.getElementById('contactList');
     
     if (chats.length === 0) {

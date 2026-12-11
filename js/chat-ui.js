@@ -93,7 +93,8 @@ function renderMsgs(map) {
         div.id = `msg-${m.timestamp}`; div.dataset.date = dateStr;
 
         if (m.deleted) div.classList.add('msg-deleted');
-        const formattedText = formatMessageBody(m.text);
+        const latestEdit = Array.isArray(m.edits) && m.edits.length ? m.edits[m.edits.length - 1].text : null;
+        const formattedText = formatMessageBody(latestEdit != null ? latestEdit : m.text);
         const timeFmt = { hour: '2-digit', minute: '2-digit' };
         const delWho = m.fromMe ? 'You deleted this' : (isCurrentChatGroup ? 'Deleted for everyone' : 'They deleted this');
         const delWhen = m.deletedAt ? ` &middot; ${new Date(m.deletedAt * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
@@ -102,9 +103,14 @@ function renderMsgs(map) {
         if (m.type === 'call' && (m.callStart || m.callEnd)) {
             const t = (x) => new Date(x * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
             const d = m.callDuration ? `${Math.floor(m.callDuration / 60)} min ${m.callDuration % 60} s` : '';
-            callInfo = `<div class="msg-call-info">${m.video ? 'Video (camera on)' : 'Voice'}${m.callStart ? ' &middot; started ' + t(m.callStart) : ''}${m.callEnd && m.callEnd !== m.callStart ? ' &middot; ended ' + t(m.callEnd) : ''}${d ? ' &middot; ' + d : ''}</div>`;
+            callInfo = `<div class="msg-call-info">${m.video ? 'Video (camera on)' : 'Voice'}${m.callStart ? ' &middot; started ' + t(m.callStart) : ''}${m.callEnd && m.callEnd !== m.callStart && (m.callDuration || m.callEnd - m.callStart <= 180) ? ' &middot; ended ' + t(m.callEnd) : ''}${d ? ' &middot; ' + d : ''}</div>`;
         }
-        const editsHtml = (Array.isArray(m.edits) ? m.edits : []).map(e => `<div class="msg-edit"><div class="msg-edit-label">Edited &middot; ${new Date((e.ts || m.timestamp) * 1000).toLocaleTimeString([], timeFmt)}</div><div class="msg-text">${formatMessageBody(e.text)}</div></div>`).join('');
+        const editList = Array.isArray(m.edits) ? m.edits : [];
+        let editsHtml = '';
+        if (editList.length) {
+            const versions = [{ text: m.text, ts: m.timestamp, label: 'Original' }, ...editList.slice(0, -1).map((e, i) => ({ ...e, label: `Edit ${i + 1}` }))];
+            editsHtml = `<details class="msg-edit"><summary class="msg-edit-label">Edited &middot; ${new Date((editList[editList.length - 1].ts || m.timestamp) * 1000).toLocaleTimeString([], timeFmt)} &middot; show ${versions.length > 1 ? 'earlier versions' : 'original'}</summary>${versions.map(v => `<div class="msg-edit-old"><div class="msg-edit-sub">${v.label} &middot; ${new Date((v.ts || m.timestamp) * 1000).toLocaleTimeString([], timeFmt)}</div><div class="msg-text">${formatMessageBody(v.text || '')}</div></div>`).join('')}</details>`;
+        }
 
         let mediaHtml = '';
         if (m.media) {

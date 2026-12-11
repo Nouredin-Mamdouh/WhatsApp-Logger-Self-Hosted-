@@ -235,7 +235,9 @@ function logCall(call) {
         reject: `Declined ${kind}`, accept: `Answered ${kind}`, terminate: `Ended ${kind}`
     }[call.status];
     if (!status) return;
+    if ((call.status === 'offer' || call.status === 'ringing') && found0) return;
     const ts = Math.floor((call.date ? new Date(call.date).getTime() : Date.now()) / 1000);
+    const evTs = ts; // the moment this event happened on WhatsApp's side
     const id = `call-${call.id}`;
     const existing = found0?.msg;
     // Keep the first time (when it rang); only the label changes as the call progresses.
@@ -244,7 +246,7 @@ function logCall(call) {
     if (call.status === 'terminate') {
         if (existing && (existing.call === 'ended' || /Missed|Declined|Ended/.test(existing.text))) return;
         if (existing?.call === 'accept') {
-            const endedAt = Math.floor(Date.now() / 1000);
+            const endedAt = evTs;
             const dur = existing.answeredAt ? Math.max(0, endedAt - existing.answeredAt) : 0;
             upsertMessage(chatId, id, { text: `[--- Answered ${kind}${dur ? ' · ' + fmtDuration(dur) : ''} ---]`, call: 'ended', callEnd: endedAt, callDuration: existing.callDuration || dur });
             return;
@@ -257,8 +259,9 @@ function logCall(call) {
         id, type: 'call', text: `[--- ${status} ---]`, senderId: chatId,
         senderName: 'Call', timestamp: existing?.timestamp || ts, fromMe: false, call: call.status,
         callStart: existing?.callStart || ts, video: !!call.isVideo,
-        ...(call.status === 'accept' ? { answeredAt: Math.floor(Date.now() / 1000) } : {}),
-        ...(['timeout', 'reject'].includes(call.status) ? { callEnd: Math.floor(Date.now() / 1000) } : {})
+        ...(call.status === 'accept' ? { answeredAt: evTs } : {}),
+        // An unanswered call can't ring for more than a couple of minutes; ignore late/replayed events
+        ...(['timeout', 'reject'].includes(call.status) && evTs - (existing?.callStart || ts) <= 180 ? { callEnd: evTs } : {})
     });
     upsertChat(chatId, { id: chatId, lastActive: ts, preview: `[--- ${status} ---]` });
     console.log(`System: Call event (${call.status}) logged.`);
@@ -333,6 +336,15 @@ function handleCallLogMessage(msg) {
     return true;
 }
 
+// Clear the unread counter for a chat and every other id of the same contact (phone number vs LID)
+function clearUnread(chatId) {
+    const base = chatsCache.get(chatId);
+    const phone = base?.phoneNumber || chatId.split('@')[0];
+    chatsCache.forEach((c, id) => {
+        if ((id === chatId || (c.phoneNumber || id.split('@')[0]) === phone) && c.unread) upsertChat(id, { unread: 0 });
+    });
+}
+
 // --- TICKS (added) -------------------------------------------------------------
 // 1 = pending (clock), 2 = sent (one grey tick), 3 = delivered (two grey ticks), 4 = read, 5 = played (two blue).
 // Read only: the logger never sends receipts of its own.
@@ -341,7 +353,12 @@ function setTickStatus(key, status) {
     const st = typeof status === 'string' ? STATUS_NAMES[status] : Number(status);
     if (!st || !key?.id) return;
     const found = findMessageAnywhere(key.id);
-    if (!found || !found.msg.fromMe) return;
+    if (!found) return;
+    if (!found.msg.fromMe) {
+        // A "read" receipt for someone else's message = you opened the chat on your phone
+        if (st >= 4) clearUnread(found.chatId);
+        return;
+    }
     if ((found.msg.status || 0) >= st) return;
     const now = Math.floor(Date.now() / 1000);
     upsertMessage(found.chatId, key.id, {
@@ -568,7 +585,8 @@ async function startWhatsApp() {
             if (!chatsCache.has(c.id)) continue;
             const cur = chatsCache.get(c.id).unread || 0;
             const next = c.unreadCount === 0 ? 0 : c.unreadCount < 0 ? Math.max(1, cur) : c.unreadCount;
-            if (next !== cur) upsertChat(c.id, { unread: next });
+            if (next === 0) clearUnread(c.id);
+            else if (next !== cur) upsertChat(c.id, { unread: next });
         }
     };
     sock.ev.on('chats.update', (list) => { try { applyUnread(list.filter(c => c.unreadCount === 0 || c.unreadCount === -1)); } catch (e) { /* ignore */ } });
@@ -656,6 +674,7 @@ async function startWhatsApp() {
                     // Like WhatsApp: replying clears the counter; only live incoming messages add to it
                     ...(type === 'notify' ? { unread: isFromMe ? 0 : (prevChat.unread || 0) + 1 } : {})
                 });
+                if (type === 'notify' && isFromMe) clearUnread(remoteJid);
 
                 // Keep the message secret: it is the only way to decrypt a later edit of this message
                 const ctx = unwrap(msg.message).content.messageContextInfo || msg.message.messageContextInfo;
