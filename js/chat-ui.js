@@ -223,8 +223,12 @@ function callCardHtml(m) {
     } else if (/Declined/.test(t)) sub = 'Declined';
     else if (/no answer/.test(t)) sub = 'No answer';
     else if (/Missed/.test(t)) sub = 'Tap to call back';
-    else if (/Answered/.test(t)) sub = 'Answered on your phone';
-    else if (/Incoming/.test(t)) sub = 'Ringing…';
+    else if (/Answered/.test(t)) {
+        const age = Date.now() / 1000 - (m.answeredAt || m.callStart || 0);
+        sub = (m.call === 'ended' || m.call === 'accept') && age < 3 * 3600 && !m.callEnd ? 'Answered on your phone · ongoing or length not shared' : 'Answered on your phone · length not shared by WhatsApp';
+        if (m.answeredAt) sub += ` · picked up ${new Date(m.answeredAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    }
+    else if (/Incoming/.test(t)) sub = (Date.now() / 1000 - (m.callStart || 0)) < 120 ? 'Ringing now…' : 'Rang';
     else sub = '';
     const tm = (x) => new Date(x * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const span = m.callStart && m.callEnd && m.callDuration ? `${tm(m.callStart)} – ${tm(m.callEnd)}` : '';

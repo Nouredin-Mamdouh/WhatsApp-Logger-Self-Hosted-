@@ -716,6 +716,35 @@ async function startWhatsApp() {
         }
     });
 
+    // Raw call signals: Baileys drops some details (e.g. how long a call lasted when it was answered
+    // on the phone). Log them and use the call length when WhatsApp includes it.
+    try {
+        sock.ws.on('CB:call', (node) => {
+            if (myGen !== generation) return;
+            try {
+                const child = Array.isArray(node?.content) ? node.content.find(c => c && c.tag) : null;
+                if (!child) return;
+                const a = child.attrs || {};
+                const keep = {};
+                for (const [k, v] of Object.entries({ ...node.attrs, ...a })) if (typeof v === 'string' && !/^(id|t|e|enc|platform|version)$/.test(k)) keep[k] = v.length > 60 ? v.slice(0, 60) + '…' : v;
+                const sub = Array.isArray(child.content) ? child.content.filter(c => c && c.tag).map(c => c.tag + (c.attrs && Object.keys(c.attrs).length ? JSON.stringify(c.attrs).slice(0, 80) : '')).join(',') : '';
+                console.log(`System: Call signal <${child.tag}> ${JSON.stringify(keep)}${sub ? ' children=' + sub : ''}`);
+                const callId = a['call-id'];
+                if (!callId) return;
+                const found = findMessageAnywhere(`call-${callId}`);
+                if (!found) return;
+                const evTs = Number(node.attrs?.t) || Math.floor(Date.now() / 1000);
+                const durAttr = Number(a.duration || a['call-duration'] || 0);
+                if (child.tag === 'terminate' && durAttr > 0) {
+                    const end = evTs;
+                    upsertMessage(found.chatId, `call-${callId}`, { callDuration: durAttr, callEnd: end, callStart: found.msg.answeredAt || (end - durAttr), call: 'finished',
+                        text: (found.msg.text || '').replace(/ · [^-]*(?= ---\])/, '').replace(/ ---\]$/, ` · ${fmtDuration(durAttr)} ---]`) });
+                    console.log(`System: Call length from WhatsApp: ${durAttr}s.`);
+                }
+            } catch (e) { /* ignore */ }
+        });
+    } catch (e) { /* ignore */ }
+
     sock.ev.on('call', (calls) => {
         if (myGen !== generation) return;
         for (const call of calls || []) {
