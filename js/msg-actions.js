@@ -210,7 +210,7 @@ function openContactInfo() {
                 if (info.username) rows.push(['Username', '@' + String(info.username).replace(/^@/, '')]);
                 if (info.savedName) rows.push(['Saved as', info.savedName]);
                 if (info.pushName) rows.push(['WhatsApp name', '~ ' + info.pushName]);
-                if (info.about) rows.push(['About', info.about.text + (info.about.setAt ? ` (${fmt(info.about.setAt)})` : '')]);
+                if (info.about && String(info.about.text || '').trim()) rows.push(['About', info.about.text + (info.about.setAt ? ` (${fmt(info.about.setAt)})` : '')]);
                 if (!info.phoneNumber && info.lid) rows.push(['ID', info.lid.split('@')[0] + ' (number hidden by WhatsApp)']);
             }
             if (info.customName) rows.push(['Renamed here', info.customName]);
