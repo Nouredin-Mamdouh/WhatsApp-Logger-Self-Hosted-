@@ -297,10 +297,22 @@ async function pollPresence() {
             const d = ya ? new Date(ya * 1000) : null;
             const when = d ? (d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : '';
             const what = data.you?.what ? ` (${data.you.what})` : '';
-            me.innerHTML = `<span class="material-symbols-rounded">person</span>` + (ya ? (Date.now() / 1000 - ya < 90 ? `You: active now on WhatsApp${what}` : `You: last active on WhatsApp ${when}${what}`) : 'You: no activity seen yet');
+            me.innerHTML = `<span class="material-symbols-rounded">person</span><span>` + (ya ? (Date.now() / 1000 - ya < 90 ? `You: active now on WhatsApp${what}` : `You: last active on WhatsApp ${when}${what}`) : 'You: no activity seen yet') + `</span><button class="self-info-btn" title="What does this show?" onclick="showSelfActivityInfo(event)"><span class="material-symbols-rounded">info</span></button>`;
             me.title = 'Based on what the logger can see: messages you send, chats you read, calls you make or answer, and chats you pin, mute or delete. Scrolling or just looking without reading new messages is not visible to it.';
         }
     } catch (e) { /* ignore */ }
 }
 setInterval(pollPresence, 15000);
 setTimeout(pollPresence, 4000);
+
+function showSelfActivityInfo(e) {
+    if (e) e.stopPropagation();
+    const ov = document.createElement('div');
+    ov.className = 'msg-info-overlay';
+    ov.innerHTML = `<div class="msg-info-card"><div class="msg-info-head"><span>About "last active"</span><button class="icon-btn" aria-label="Close"><span class="material-symbols-rounded">close</span></button></div>
+        <p style="font-size:14px;line-height:1.5;margin:0 0 8px">Shows the last time you <b>did</b> something on WhatsApp: sent a message, read a chat, made or answered a call, or pinned, muted or deleted a chat.</p>
+        <p style="font-size:14px;line-height:1.5;margin:0 0 8px">It can't see opening WhatsApp just to scroll, looking at a chat with no new messages, or watching Status — those send nothing to linked devices.</p>
+        <p style="font-size:14px;line-height:1.5;margin:0">Exact-to-the-second "online" would need the logger to show you as online to everyone, so it's kept off.</p></div>`;
+    ov.addEventListener('click', ev => { if (ev.target === ov || ev.target.closest('.msg-info-head button')) ov.remove(); });
+    document.body.appendChild(ov);
+}

@@ -199,3 +199,6 @@ audio.msg-media { width: 260px; max-width: 100%; }
 .self-activity .material-symbols-rounded { font-size: 16px; color: #25d366; }
 .avatar.is-online { overflow: visible; }
 .avatar.is-online .avatar-img { border-radius: 50%; }
+.self-info-btn { background: none; border: none; padding: 0 2px; cursor: pointer; color: inherit; opacity: .7; display: inline-flex; }
+.self-info-btn:hover { opacity: 1; }
+.self-info-btn .material-symbols-rounded { font-size: 15px !important; color: inherit !important; }
