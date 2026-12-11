@@ -2,7 +2,7 @@ const express = require('express');
 const { db } = require('../firebase');
 const { chatsCache, messagesCache, isCacheReady, upsertChat, upsertMessage, getStats, pub, renamedSince } = require('../cache');
 const { VERSION } = require('../config');
-const { getIsConnected, getAvatar } = require('../whatsapp');
+const { getIsConnected, getAvatar, getContactAbout, getGroupInfo } = require('../whatsapp');
 const { clients, enforceConnectionCeiling } = require('../sseManager');
 const { verifyApiToken } = require('../auth');
 
@@ -25,12 +25,34 @@ router.get('/api/health', verifyApiToken, (req, res) => {
 // Profile picture preview for a chat (added)
 router.get('/api/avatar/:jid', verifyApiToken, async (req, res) => {
     try {
-        const rec = await getAvatar(String(req.params.jid));
+        const rec = await getAvatar(String(req.params.jid), req.query.size === 'full');
         if (!rec || !rec.data) return res.status(404).end();
         res.set('Content-Type', rec.mime || 'image/jpeg');
         res.set('Cache-Control', 'private, max-age=86400');
         res.send(Buffer.from(rec.data, 'base64'));
     } catch (e) { res.status(404).end(); }
+});
+
+// Contact / group details for the info panel (added)
+router.get('/api/contact/:jid', verifyApiToken, async (req, res) => {
+    const ids = String(req.params.jid).split(',').filter(Boolean).slice(0, 6);
+    const chats = ids.map(id => ({ id, ...(chatsCache.get(id) || {}) }));
+    const pick = (k) => { for (const c of chats) if (c[k] != null && c[k] !== '') return c[k]; return null; };
+    let messages = 0, media = 0, calls = 0, deleted = 0, first = null;
+    for (const id of ids) {
+        const msgs = messagesCache.get(id); if (!msgs) continue;
+        msgs.forEach(m => { messages++; if (m.media) media++; if (m.type === 'call') calls++; if (m.deleted) deleted++; if (!first || (m.timestamp || 0) < first) first = m.timestamp; });
+    }
+    const main = ids.find(i => i.endsWith('@s.whatsapp.net')) || ids[0];
+    const [about, group] = await Promise.all([getContactAbout(main), getGroupInfo(main)]);
+    res.json({
+        ids, phoneNumber: pick('phoneNumber') || (main.endsWith('@s.whatsapp.net') ? main.split('@')[0] : null),
+        lid: ids.find(i => i.endsWith('@lid')) || null, savedName: pick('savedName'), pushName: pick('pushName'),
+        username: pick('username'), customName: pick('customName'), displayName: pick('displayName'),
+        blocked: chats.some(c => c.blocked), muteEndTime: pick('muteEndTime'), pinned: pick('pinned'), archived: chats.some(c => c.archived),
+        deletedOnPhoneAt: pick('deletedOnPhoneAt'), clearedOnPhoneAt: pick('clearedOnPhoneAt'),
+        about, group, stats: { messages, media, calls, deleted, firstLogged: first }
+    });
 });
 
 // Star / unstar messages. Stored only in this logger, never sent to WhatsApp. (added)
@@ -128,7 +150,7 @@ router.get('/api/chats/stream', verifyApiToken, async (req, res) => {
                 }
                 grouped[phone].unread = (grouped[phone].unread || 0) + (data.unread || 0);
                 grouped[phone].pinned = Math.max(grouped[phone].pinned || 0, data.pinned || 0) || null;
-                grouped[phone].muteEndTime = Math.max(grouped[phone].muteEndTime || 0, data.muteEndTime || 0) || null;
+                grouped[phone].muteEndTime = (grouped[phone].muteEndTime === -1 || data.muteEndTime === -1) ? -1 : (Math.max(grouped[phone].muteEndTime || 0, data.muteEndTime || 0) || null);
                 grouped[phone].archived = !!(grouped[phone].archived || data.archived);
                 grouped[phone].blocked = !!(grouped[phone].blocked || data.blocked);
                 grouped[phone].deletedOnPhoneAt = Math.max(grouped[phone].deletedOnPhoneAt || 0, data.deletedOnPhoneAt || 0) || null;

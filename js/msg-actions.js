@@ -178,3 +178,67 @@ async function openStarredPage() {
         return orig.apply(this, arguments);
     };
 })();
+
+/* ---- Contact / group info panel with large photo (added) ---- */
+function openContactInfo() {
+    if (!activeChatIds || !activeChatIds.length) return;
+    const ids = activeChatIds.slice();
+    const name = document.getElementById('headerName').innerText;
+    const tok = encodeURIComponent(localStorage.getItem('wp_api_token') || '');
+    const main = ids.find(i => i.endsWith('@s.whatsapp.net')) || ids.find(i => i.endsWith('@g.us')) || ids[0];
+    const ov = document.createElement('div');
+    ov.className = 'msg-info-overlay';
+    ov.innerHTML = `<div class="msg-info-card contact-card"><div class="msg-info-head"><span>${main.endsWith('@g.us') ? 'Group info' : 'Contact info'}</span><button class="icon-btn" aria-label="Close"><span class="material-symbols-rounded">close</span></button></div>
+        <div class="contact-photo"><span class="material-symbols-rounded">${main.endsWith('@g.us') ? 'group' : 'person'}</span><img src="${RENDER_BACKEND_URL}/api/avatar/${encodeURIComponent(main)}?size=full&token=${tok}" onload="this.classList.add('ok')" onerror="this.remove()" alt=""></div>
+        <div class="contact-name-big">${escapeHTML(name)}</div><div class="contact-rows">Loading…</div></div>`;
+    ov.addEventListener('click', e => {
+        if (e.target === ov || e.target.closest('.msg-info-head button')) ov.remove();
+        const img = e.target.closest('.contact-photo img.ok');
+        if (img) openPhotoViewer(img.src);
+    });
+    document.body.appendChild(ov);
+    fetch(`${RENDER_BACKEND_URL}/api/contact/${encodeURIComponent(ids.join(','))}`, { headers: { 'Authorization': `Bearer ${localStorage.getItem('wp_api_token')}` } })
+        .then(r => r.json()).then(info => {
+            const rows = [];
+            const fmt = (t) => t ? new Date(t * 1000).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+            if (info.group) {
+                rows.push(['Members', info.group.size]);
+                if (info.group.created) rows.push(['Created', fmt(info.group.created)]);
+                if (info.group.desc) rows.push(['Description', info.group.desc]);
+            } else {
+                if (info.phoneNumber) rows.push(['Phone', '+' + info.phoneNumber]);
+                if (info.username) rows.push(['Username', '@' + String(info.username).replace(/^@/, '')]);
+                if (info.savedName) rows.push(['Saved as', info.savedName]);
+                if (info.pushName) rows.push(['WhatsApp name', '~ ' + info.pushName]);
+                if (info.about) rows.push(['About', info.about.text + (info.about.setAt ? ` (${fmt(info.about.setAt)})` : '')]);
+                if (!info.phoneNumber && info.lid) rows.push(['ID', info.lid.split('@')[0] + ' (number hidden by WhatsApp)']);
+            }
+            if (info.customName) rows.push(['Renamed here', info.customName]);
+            const st = [];
+            if (info.blocked) st.push('Blocked by you');
+            if (info.muteEndTime) st.push(info.muteEndTime === -1 ? 'Muted (always)' : `Muted until ${fmt(Math.floor(info.muteEndTime / (info.muteEndTime > 1e11 ? 1000 : 1)))}`);
+            if (info.pinned) st.push('Pinned');
+            if (info.archived) st.push('Archived');
+            if (info.deletedOnPhoneAt) st.push(`Deleted on your phone ${fmt(info.deletedOnPhoneAt)}`);
+            if (info.clearedOnPhoneAt) st.push(`Cleared on your phone ${fmt(info.clearedOnPhoneAt)}`);
+            if (st.length) rows.push(['Status', st.join(' · ')]);
+            const s = info.stats || {};
+            rows.push(['Saved here', `${s.messages || 0} messages · ${s.media || 0} media · ${s.calls || 0} calls · ${s.deleted || 0} deleted`]);
+            if (s.firstLogged) rows.push(['Logged since', fmt(s.firstLogged)]);
+            ov.querySelector('.contact-rows').innerHTML = rows.map(r => `<div class="msg-info-row"><span>${escapeHTML(r[0])}</span><b>${escapeHTML(String(r[1]))}</b></div>`).join('');
+        }).catch(() => { ov.querySelector('.contact-rows').innerText = 'Could not load details.'; });
+}
+function openPhotoViewer(src) {
+    const v = document.createElement('div');
+    v.className = 'photo-viewer';
+    v.innerHTML = `<img src="${src}" alt=""><button class="icon-btn"><span class="material-symbols-rounded">close</span></button>`;
+    v.addEventListener('click', () => v.remove());
+    document.body.appendChild(v);
+}
+(function () {
+    const head = document.getElementById('chatHeaderContent');
+    ['headerAvatar', 'headerName', 'headerId'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.style.cursor = 'pointer'; el.addEventListener('click', () => { if (activeChatIds && activeChatIds.length) openContactInfo(); }); }
+    });
+})();

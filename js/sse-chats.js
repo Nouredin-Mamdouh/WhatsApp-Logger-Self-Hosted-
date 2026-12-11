@@ -72,7 +72,7 @@ async function loadChats() {
                             groups[phone].ids.push(docId);
                             groups[phone].unread += d.unread || 0;
                             groups[phone].pinned = Math.max(groups[phone].pinned || 0, d.pinned || 0) || null;
-                            groups[phone].muteEndTime = Math.max(groups[phone].muteEndTime || 0, d.muteEndTime || 0) || null;
+                            groups[phone].muteEndTime = (groups[phone].muteEndTime === -1 || d.muteEndTime === -1) ? -1 : (Math.max(groups[phone].muteEndTime || 0, d.muteEndTime || 0) || null);
                             groups[phone].archived = !!(groups[phone].archived || d.archived);
                             groups[phone].blocked = !!(groups[phone].blocked || d.blocked);
                             groups[phone].deletedOnPhoneAt = Math.max(groups[phone].deletedOnPhoneAt || 0, d.deletedOnPhoneAt || 0) || null;
@@ -174,7 +174,7 @@ function renderChatListNow(chats) {
                         <span class="chat-time" style="font-size: 12px; color: var(--md-sys-color-on-surface-variant); font-weight: 400; margin-left: 8px; flex-shrink: 0;"></span>
                     </div>
                     <div class="contact-sub preview-text" style="display:flex; align-items:center; margin-top:2px; color:var(--md-sys-color-on-surface-variant);">
-                        <span class="preview-content" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:100%;"></span>
+                        <span class="preview-content" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0;"></span>
                     </div>
                 </div>
             `;

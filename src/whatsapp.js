@@ -554,6 +554,8 @@ async function startWhatsApp() {
                     if (!hasSaved) data.displayName = contact.notify;
                 }
                 if (phone) data.phoneNumber = phone.split('@')[0].split(':')[0];   // lets the UI merge phone and LID chats
+                if (contact.username) data.username = contact.username;
+                if (contact.notify) data.pushName = contact.notify;
 
                 if (!Object.keys(data).length) continue;
                 for (const j of ids) upsertChat(j, data);
@@ -669,7 +671,40 @@ async function startWhatsApp() {
     }, 20000);
 
     sock.ev.on('chats.upsert', (list) => { try { applyUnread(list); applyChatState(list); } catch (e) { /* ignore */ } });
-    sock.ev.on('messaging-history.set', ({ chats }) => { try { applyUnread(chats); } catch (e) { /* ignore */ } });
+    sock.ev.on('messaging-history.set', ({ chats, messages }) => {
+        try {
+            // newest history message per chat, for the preview line (messages themselves are not stored)
+            const latest = new Map();
+            for (const m of messages || []) {
+                const jid = m?.key?.remoteJid; if (!jid) continue;
+                const ts = toNum(m.messageTimestamp);
+                if (!latest.has(jid) || ts > latest.get(jid).ts) latest.set(jid, { ts, m });
+            }
+            let n = 0;
+            for (const c of chats || []) {
+                if (!c?.id || c.id === 'status@broadcast' || c.id.endsWith('@newsletter')) continue;
+                const prev = chatsCache.get(c.id) || {};
+                const d = { id: c.id };
+                const ts = toNum(c.conversationTimestamp) || toNum(c.lastMessageRecvTimestamp);
+                if (ts && ts > (prev.lastActive || 0)) d.lastActive = ts;
+                if (typeof c.unreadCount === 'number' && c.unreadCount > 0) d.unread = c.unreadCount;
+                else if (c.unreadCount === 0) d.unread = 0;
+                if (c.pinned) d.pinned = toNum(c.pinned) || 1;
+                if (c.muteEndTime) d.muteEndTime = toNum(c.muteEndTime);
+                if (c.archived) d.archived = true;
+                if (c.name && !prev.displayName) d.displayName = c.name;
+                const lm = latest.get(c.id);
+                if (lm && d.lastActive && lm.ts >= d.lastActive - 5) {
+                    try {
+                        const desc = describeMessage(lm.m.message);
+                        if (desc?.text) { d.preview = desc.text; d.previewFromMe = !!lm.m.key.fromMe; d.previewSender = lm.m.key.fromMe ? 'You' : (c.id.endsWith('@g.us') ? (lm.m.pushName || '') : ''); }
+                    } catch (e) {}
+                }
+                if (Object.keys(d).length > 1) { upsertChat(c.id, d); n++; }
+            }
+            if (n) console.log(`System: Chat list from WhatsApp history: ${n} chat(s) updated.`);
+        } catch (e) { console.error('System: History chat list failed:', e.message); }
+    });
 
     // Group chats report read/delivered per person here
     sock.ev.on('message-receipt.update', (updates) => {
@@ -742,6 +777,7 @@ async function startWhatsApp() {
 
                 // Memory first, Firestore second (queued and retried if it is down)
                 const prevChat = chatsCache.get(remoteJid) || {};
+                if (!isFromMe && msg.pushName && !remoteJid.endsWith('@g.us') && prevChat.pushName !== msg.pushName) upsertChat(remoteJid, { pushName: msg.pushName });
                 if (!isFromMe && msg.pushName && !remoteJid.endsWith('@g.us') && !prevChat.savedName && !prevChat.displayName) {
                     upsertChat(remoteJid, { id: remoteJid, displayName: msg.pushName, notifyOnly: true });
                 }
@@ -875,7 +911,8 @@ async function pumpAvatars() {
             let rec = { at: Date.now(), data: null, mime: null };
             try {
                 if (sock && isConnected) {
-                    const url = await sock.profilePictureUrl(jid, 'preview');
+                    const real = jid.replace('#full', '');
+                    const url = await sock.profilePictureUrl(real, jid.endsWith('#full') ? 'image' : 'preview');
                     if (url) {
                         const r = await fetch(url);
                         if (r.ok) {
@@ -892,7 +929,8 @@ async function pumpAvatars() {
         }
     } finally { avatarBusy = false; }
 }
-async function getAvatar(jid) {
+async function getAvatar(jid, full) {
+    if (full) jid = jid + '#full';
     const fresh = (r) => r && Date.now() - r.at < 3 * 24 * 3600 * 1000;
     let rec = avatarMem.get(jid);
     if (fresh(rec)) return rec;
@@ -901,6 +939,9 @@ async function getAvatar(jid) {
         if (snap.exists && fresh(snap.data())) { avatarMem.set(jid, snap.data()); return snap.data(); }
     } catch (e) {}
     if (avatarQueue.length > 300) return rec || null;
+    if (full) { // jump the queue: the user is waiting for it
+        return new Promise(resolve => { avatarQueue.unshift({ jid, resolve }); pumpAvatars(); });
+    }
     return new Promise(resolve => { avatarQueue.push({ jid, resolve }); pumpAvatars(); });
 }
 
@@ -939,7 +980,25 @@ function scheduleStateResync() {
     }, 30000);
 }
 
+async function getContactAbout(jid) {
+    try {
+        if (!sock || !isConnected || jid.endsWith('@g.us')) return null;
+        const r = await sock.fetchStatus(jid);
+        const st = Array.isArray(r) ? r[0]?.status : r;
+        return st?.status ? { text: st.status, setAt: st.setAt ? Math.floor(new Date(st.setAt).getTime() / 1000) : null } : null;
+    } catch (e) { return null; }
+}
+async function getGroupInfo(jid) {
+    try {
+        if (!sock || !isConnected || !jid.endsWith('@g.us')) return null;
+        const g = await sock.groupMetadata(jid);
+        return { subject: g.subject, desc: g.desc || '', size: g.size || (g.participants || []).length, created: g.creation || null };
+    } catch (e) { return null; }
+}
+
 module.exports = {
+    getContactAbout,
+    getGroupInfo,
     getAvatar,
     startWhatsApp,
     requestPairing,
