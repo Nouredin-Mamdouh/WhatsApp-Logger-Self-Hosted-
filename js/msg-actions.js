@@ -267,7 +267,7 @@ async function pollPresence() {
         (activeChatIds || []).forEach(j => jids.add(j));
         visible.forEach(el => (map[el.id] || []).forEach(j => jids.add(j)));
         const list = [...jids].filter(j => !j.endsWith('@g.us')).slice(0, 20);
-        if (!list.length || document.hidden) return;
+        if (document.hidden) return;
         const r = await fetch(`${RENDER_BACKEND_URL}/api/presence?jids=${encodeURIComponent(list.join(','))}`, { headers: { 'Authorization': `Bearer ${localStorage.getItem('wp_api_token')}` } });
         if (!r.ok) return;
         const data = await r.json();
@@ -293,7 +293,11 @@ async function pollPresence() {
         // your own activity (from what your phone does)
         const me = document.getElementById('selfActivity') || (() => { const d = document.createElement('div'); d.id = 'selfActivity'; d.className = 'self-activity'; const h = document.querySelector('.sidebar-header'); if (h) h.insertAdjacentElement('afterend', d); return d; })();
         const ya = data.you?.lastActivity;
-        if (me) me.innerText = ya ? (Date.now() / 1000 - ya < 90 ? 'You: active now on your phone' : `You: last active on your phone ${new Date(ya * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`) : '';
+        if (me) {
+            const d = ya ? new Date(ya * 1000) : null;
+            const when = d ? (d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : '';
+            me.innerHTML = `<span class="material-symbols-rounded">person</span>` + (ya ? (Date.now() / 1000 - ya < 90 ? 'You: active now on WhatsApp' : `You: last active on WhatsApp ${when}`) : 'You: no activity seen yet');
+        }
     } catch (e) { /* ignore */ }
 }
 setInterval(pollPresence, 15000);

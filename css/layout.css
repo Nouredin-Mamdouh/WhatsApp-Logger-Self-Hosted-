@@ -195,6 +195,7 @@ audio.msg-media { width: 260px; max-width: 100%; }
 .avatar.is-online::after { content: ''; position: absolute; right: 1px; bottom: 1px; width: 11px; height: 11px; border-radius: 50%; background: #25d366; border: 2px solid var(--md-sys-color-surface, #fff); z-index: 2; }
 .header-presence { font-size: 12px; color: #25d366; font-weight: 500; }
 .pv-typing { color: #25d366; font-style: italic; }
-.self-activity { font-size: 11px; opacity: .7; padding: 0 16px 6px; }
+.self-activity { font-size: 12px; opacity: .8; padding: 2px 20px 8px; display: flex; align-items: center; gap: 6px; }
+.self-activity .material-symbols-rounded { font-size: 16px; color: #25d366; }
 .avatar.is-online { overflow: visible; }
 .avatar.is-online .avatar-img { border-radius: 50%; }

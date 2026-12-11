@@ -1048,6 +1048,13 @@ async function subscribePresence(jids) {
     }
 }
 function getPresence(jids) {
+    // after a restart, fall back to the newest thing you sent / read that is saved
+    if (!selfActivityAt) {
+        messagesCache.forEach(msgs => msgs.forEach(m => {
+            if (m.fromMe && m.type !== 'call' && (m.timestamp || 0) > selfActivityAt) selfActivityAt = m.timestamp;
+            if (m.seenAt && m.seenAt > selfActivityAt) selfActivityAt = m.seenAt;
+        }));
+    }
     const out = {};
     for (const j of jids) if (presenceMap.has(j)) out[j] = presenceMap.get(j);
     return { contacts: out, you: { lastActivity: selfActivityAt || null } };
