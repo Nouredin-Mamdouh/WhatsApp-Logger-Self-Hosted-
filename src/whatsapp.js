@@ -1032,6 +1032,9 @@ const subscribedAt = new Map();    // jid -> ms
 let selfActivityAt = 0;            // last time your phone did something we can see
 function noteSelfActivity(ts) { const t = ts || Math.floor(Date.now() / 1000); if (t > selfActivityAt) selfActivityAt = t; }
 async function subscribePresence(jids) {
+    // WhatsApp only sends online/typing to devices that are themselves "online", and making this
+    // logger online would show YOU as online to everyone. So this is off unless PRESENCE=1 is set.
+    if (process.env.PRESENCE !== '1') return;
     if (!sock || !isConnected) return;
     let sent = 0;
     for (const jid of jids) {
