@@ -259,7 +259,7 @@ function logCall(call) {
         id, type: 'call', text: `[--- ${status} ---]`, senderId: chatId,
         senderName: 'Call', timestamp: existing?.timestamp || ts, fromMe: false, call: call.status,
         callStart: existing?.callStart || ts, video: !!call.isVideo,
-        ...(call.status === 'accept' ? { answeredAt: evTs } : {}),
+        ...(call.status === 'accept' ? (noteSelfActivity(evTs, 'answered a call'), { answeredAt: evTs }) : {}),
         // An unanswered call can't ring for more than a couple of minutes; ignore late/replayed events
         ...(['timeout', 'reject'].includes(call.status) && evTs - (existing?.callStart || ts) <= 180 ? { callEnd: evTs } : {})
     });
@@ -318,6 +318,7 @@ function saveCallRecord({ callId, peer, incoming, video, result, duration, start
         timestamp: start, fromMe: !incoming, call: 'logged', callDuration: dur,
         callStart: start, callEnd: end, video: !!video, callResult: result || null, timesFixed: 3
     });
+    if (!incoming) noteSelfActivity(end, dur ? 'on a call' : 'made a call');
     const prev = chatsCache.get(chatId) || {};
     if (start >= (prev.lastActive || 0)) upsertChat(chatId, { id: chatId, lastActive: start, preview: text, previewFromMe: !incoming });
     console.log(`System: Call history record (${incoming ? 'incoming' : 'outgoing'}, ${result || 'unknown'}, ${dur}s, raw start ${startTime || '-'}, recorded ${endTime || '-'}) logged.`);
@@ -386,7 +387,7 @@ function setTickStatus(key, status) {
     if (!found.msg.fromMe) {
         // A "read" receipt for someone else's message = you opened the chat on your phone
         if (st >= 4) {
-            noteSelfActivity();
+            noteSelfActivity(undefined, 'read a chat');
             if (!found.msg.seenAt) upsertMessage(found.chatId, key.id, { seenAt: Math.floor(Date.now() / 1000) });
             clearUnread(found.chatId);
         }
@@ -834,7 +835,7 @@ async function startWhatsApp() {
                     // Like WhatsApp: replying clears the counter; only live incoming messages add to it
                     ...(type === 'notify' ? { unread: isFromMe ? 0 : (prevChat.unread || 0) + 1 } : {})
                 });
-                if (type === 'notify' && isFromMe) { clearUnread(remoteJid); noteSelfActivity(); }
+                if (type === 'notify' && isFromMe) { clearUnread(remoteJid); noteSelfActivity(timestamp, 'sent a message'); }
 
                 // Keep the message secret: it is the only way to decrypt a later edit of this message
                 const ctx = unwrap(msg.message).content.messageContextInfo || msg.message.messageContextInfo;
@@ -1028,9 +1029,15 @@ function scheduleStateResync() {
 // Only "subscribes" to a contact's presence (what WhatsApp Web does when you open a chat).
 // It never marks YOU as online: the logger stays "unavailable".
 const presenceMap = new Map();     // jid -> { state, lastSeen, at }
+let selfActivityRebuilt = false;
 const subscribedAt = new Map();    // jid -> ms
-let selfActivityAt = 0;            // last time your phone did something we can see
-function noteSelfActivity(ts) { const t = ts || Math.floor(Date.now() / 1000); if (t > selfActivityAt) selfActivityAt = t; }
+let selfActivityAt = 0;            // last time you did something on WhatsApp that we can see
+let selfActivityWhat = '';
+function noteSelfActivity(ts, what) {
+    const t = ts || Math.floor(Date.now() / 1000);
+    if (t > Math.floor(Date.now() / 1000) + 60) return;
+    if (t >= selfActivityAt) { selfActivityAt = t; selfActivityWhat = what || selfActivityWhat; }
+}
 async function subscribePresence(jids) {
     // WhatsApp only sends online/typing to devices that are themselves "online", and making this
     // logger online would show YOU as online to everyone. So this is off unless PRESENCE=1 is set.
@@ -1048,16 +1055,21 @@ async function subscribePresence(jids) {
     }
 }
 function getPresence(jids) {
-    // after a restart, fall back to the newest thing you sent / read that is saved
-    if (!selfActivityAt) {
+    // after a restart, rebuild it from everything saved: messages you sent, chats you read,
+    // calls you made (until they ended) and calls you answered
+    if (!selfActivityRebuilt) {
+        selfActivityRebuilt = true;
         messagesCache.forEach(msgs => msgs.forEach(m => {
-            if (m.fromMe && m.type !== 'call' && (m.timestamp || 0) > selfActivityAt) selfActivityAt = m.timestamp;
-            if (m.seenAt && m.seenAt > selfActivityAt) selfActivityAt = m.seenAt;
+            if (m.type === 'call') {
+                if (m.fromMe && m.callStart) noteSelfActivity((m.callEnd || m.callStart), m.callDuration ? 'on a call' : 'made a call');
+                if (m.answeredAt) noteSelfActivity(m.answeredAt, 'answered a call');
+            } else if (m.fromMe) noteSelfActivity(m.timestamp, 'sent a message');
+            if (m.seenAt) noteSelfActivity(m.seenAt, 'read a chat');
         }));
     }
     const out = {};
     for (const j of jids) if (presenceMap.has(j)) out[j] = presenceMap.get(j);
-    return { contacts: out, you: { lastActivity: selfActivityAt || null } };
+    return { contacts: out, you: { lastActivity: selfActivityAt || null, what: selfActivityWhat || null } };
 }
 
 async function getContactAbout(jid) {
