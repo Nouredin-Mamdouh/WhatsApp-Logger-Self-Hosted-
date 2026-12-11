@@ -866,7 +866,31 @@ async function getAvatar(jid) {
 
 // Re-read pins, mutes, archive, read state and saved names once after each start
 let stateResynced = false;
+// Your own "message yourself" chat (it may be addressed by your LID) gets your name + "(You)"
+function labelSelfChat() {
+    const me = sock?.user || {};
+    const mine = [me.id, me.lid].filter(Boolean).map(j => String(j).split(':')[0].split('@')[0]);
+    chatsCache.forEach((c, id) => {
+        if (mine.includes(id.split('@')[0]) && !c.customName) {
+            const label = `${me.name || me.verifiedName || 'Me'} (You)`;
+            if (c.displayName !== label) upsertChat(id, { displayName: label, savedName: label, notifyOnly: false });
+        }
+    });
+}
+// Unread counts from before group read-receipts were handled can be stale: reset them once
+async function resetStaleUnreadOnce() {
+    try {
+        const ref = db.collection('meta').doc('unreadReset');
+        const snap = await ref.get();
+        if (snap.exists && snap.data().v >= 1) return;
+        let n = 0;
+        chatsCache.forEach((c, id) => { if (c.unread) { upsertChat(id, { unread: 0 }); n++; } });
+        await ref.set({ v: 1, at: Date.now() });
+        console.log(`System: Reset ${n} stale unread counter(s) once.`);
+    } catch (e) { /* ignore */ }
+}
 function scheduleStateResync() {
+    setTimeout(() => { try { labelSelfChat(); } catch (e) {} resetStaleUnreadOnce(); }, 15000);
     if (stateResynced) return;
     stateResynced = true;
     setTimeout(() => {
