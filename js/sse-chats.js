@@ -228,10 +228,10 @@ function renderChatListNow(chats) {
         if (!icons) { icons = document.createElement('span'); icons.className = 'chat-icons'; el.querySelector('.preview-text').insertBefore(icons, badge); }
         const fmtD = (t) => new Date(t * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
         const deleted = c.deletedOnPhoneAt && c.deletedOnPhoneAt >= (c.lastActive || 0);
-        const cleared = !deleted && c.clearedOnPhoneAt && c.clearedOnPhoneAt >= (c.lastActive || 0);
+        const cleared = !deleted && !!c.clearedOnPhoneAt;
         icons.innerHTML = (c.blocked ? '<span class="material-symbols-rounded st-block" title="You blocked this contact">block</span>' : '')
             + (deleted ? `<span class="material-symbols-rounded st-del" title="Chat deleted on your phone (${fmtD(c.deletedOnPhoneAt)}) — kept here">delete</span>` : '')
-            + (cleared ? `<span class="material-symbols-rounded st-del" title="Chat cleared on your phone (${fmtD(c.clearedOnPhoneAt)}) — kept here">mop</span>` : '')
+            + (cleared ? `<span class="material-symbols-rounded st-del ${c.clearedOnPhoneAt < (c.lastActive || 0) ? 'st-old' : ''}" title="You cleared this chat on your phone (${fmtD(c.clearedOnPhoneAt)}) — older messages kept here">mop</span>` : '')
             + (muted ? '<span class="material-symbols-rounded" title="Muted">notifications_off</span>' : '')
             + (c.pinned ? '<span class="material-symbols-rounded" title="Pinned">keep</span>' : '');
         el.dataset.status = [c.blocked ? 'Blocked by you' : '', deleted ? `Deleted on your phone ${fmtD(c.deletedOnPhoneAt)}` : '', cleared ? `Cleared on your phone ${fmtD(c.clearedOnPhoneAt)}` : ''].filter(Boolean).join(' · ');

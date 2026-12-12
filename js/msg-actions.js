@@ -89,6 +89,10 @@ function showMsgInfo() {
     if (Array.isArray(m.edits) && m.edits.length) rows.push(['Edited', `${m.edits.length} time${m.edits.length > 1 ? 's' : ''}, last ${fmtFull(m.edits[m.edits.length - 1].ts)}`]);
     if (m.deleted) rows.push(['Deleted', `${m.fromMe ? 'by you' : 'by them'}${m.deletedAt ? ' · ' + fmtFull(m.deletedAt) : ''}`]);
     if (m.starred) rows.push(['Starred', fmtFull(m.starredAt)]);
+    Object.values(m.reactions || {}).forEach(r => {
+        rows.push([`Reaction · ${r.name || (r.fromMe ? 'You' : 'Them')}`, r.emoji ? `${r.emoji}  ${fmtFull(r.ts)}` : `removed ${fmtFull(r.ts)}`]);
+        (r.history || []).forEach(h => rows.push(['  earlier', `${h.emoji}  ${fmtFull(h.ts)}`]));
+    });
     const ov = document.createElement('div');
     ov.className = 'msg-info-overlay';
     ov.innerHTML = `<div class="msg-info-card"><div class="msg-info-head"><span>Message info</span><button class="icon-btn" aria-label="Close"><span class="material-symbols-rounded">close</span></button></div>

@@ -809,6 +809,25 @@ async function startWhatsApp() {
 
                 if (handleCallLogMessage(msg)) continue;
 
+                // Reactions: remember who reacted with what, and when (removing a reaction is kept too)
+                const reaction = unwrap(msg.message).content.reactionMessage;
+                if (reaction?.key?.id) {
+                    const target = findMessageAnywhere(reaction.key.id);
+                    const rts = toNum(reaction.senderTimestampMs) ? Math.floor(toNum(reaction.senderTimestampMs) / 1000) : (toNum(msg.messageTimestamp) || Math.floor(Date.now() / 1000));
+                    const who = msg.key.fromMe ? 'me' : (msg.key.participant || msg.key.participantAlt || remoteJid);
+                    const name = msg.key.fromMe ? 'You' : (msg.pushName || (chatsCache.get(remoteJid)?.displayName) || 'Them');
+                    if (target) {
+                        const reactions = { ...(target.msg.reactions || {}) };
+                        const prev = reactions[who];
+                        const history = [...(prev?.history || [])];
+                        if (prev && prev.emoji) history.push({ emoji: prev.emoji, ts: prev.ts });
+                        reactions[who] = { emoji: reaction.text || '', ts: rts, name, fromMe: !!msg.key.fromMe, history: history.slice(-10) };
+                        upsertMessage(target.chatId, reaction.key.id, { reactions });
+                    }
+                    if (msg.key.fromMe && Math.abs(Date.now() / 1000 - rts) < 600) noteSelfActivity(rts, 'reacted to a message');
+                    continue;
+                }
+
                 // Text, plus a readable placeholder for images, voice notes, stickers, etc.
                 const described = describeMessage(msg.message);
                 if (!described || !described.text) continue;
@@ -842,7 +861,8 @@ async function startWhatsApp() {
                     // Like WhatsApp: replying clears the counter; only live incoming messages add to it
                     ...(type === 'notify' ? { unread: isFromMe ? 0 : (prevChat.unread || 0) + 1 } : {})
                 });
-                if (type === 'notify' && isFromMe) { clearUnread(remoteJid); noteSelfActivity(timestamp, 'sent a message'); }
+                const isLive = type === 'notify' || (type === 'append' && Math.abs(Date.now() / 1000 - timestamp) < 600);
+                if (isLive && isFromMe) { clearUnread(remoteJid); noteSelfActivity(timestamp, 'sent a message'); }
 
                 // Keep the message secret: it is the only way to decrypt a later edit of this message
                 const ctx = unwrap(msg.message).content.messageContextInfo || msg.message.messageContextInfo;

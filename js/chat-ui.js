@@ -68,10 +68,22 @@ function renderMsgs(map) {
     }
 
     let lastDateStr = ""; let currentGroup = null;
+    // "Cleared / deleted on your phone" markers for this chat
+    const chatState = (typeof _lastAllChats !== 'undefined' ? _lastAllChats : []).find(c => (c.ids || [c.id]).some(i => (activeChatIds || []).includes(i))) || {};
+    const markers = [];
+    if (chatState.clearedOnPhoneAt) markers.push({ ts: chatState.clearedOnPhoneAt, icon: 'mop', text: 'You cleared this chat on your phone' });
+    if (chatState.deletedOnPhoneAt) markers.push({ ts: chatState.deletedOnPhoneAt, icon: 'delete', text: 'You deleted this chat on your phone' });
+    markers.sort((a, b) => a.ts - b.ts);
+    const markerHtml = (mk) => `<div class="clear-divider"><span class="material-symbols-rounded">${mk.icon}</span>${mk.text} &middot; ${new Date(mk.ts * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}<span class="clear-sub">Messages above are only kept here</span></div>`;
 
     currentMessages.forEach((m, index) => {
         const date = new Date(m.timestamp * 1000);
         const dateStr = date.toDateString();
+        while (markers.length && markers[0].ts <= m.timestamp) {
+            const mk = markers.shift();
+            const holder = document.createElement('div'); holder.innerHTML = markerHtml(mk);
+            (currentGroup || container).appendChild(holder.firstChild);
+        }
 
         if(dateStr !== lastDateStr) {
             if(currentGroup) container.appendChild(currentGroup);
@@ -128,10 +140,20 @@ function renderMsgs(map) {
         const ticks = (m.fromMe && m.type !== 'call') ? tickHtml(m) : '';
 
         div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}${m.type === 'call' ? callCardHtml(m) : `<div class="msg-text">${formattedText || 'Media'}</div>`}${editsHtml}<div class="msg-meta">${m.type === 'call' && m.callEnd && m.callDuration ? '' : ''}${m.starred ? '<span class="material-symbols-rounded msg-star">star</span>' : ''}${m.edits && m.edits.length ? '<span class="msg-edited-tag">Edited</span>' : ''}${date.toLocaleTimeString([], timeFmt)}${ticks}</div>`;
+        // Reactions under the bubble
+        const rx = Object.values(m.reactions || {}).filter(r => r.emoji);
+        if (rx.length) {
+            const counts = {};
+            rx.forEach(r => { counts[r.emoji] = (counts[r.emoji] || 0) + 1; });
+            const tip = rx.map(r => `${r.emoji} ${r.name || (r.fromMe ? 'You' : 'Them')} · ${new Date(r.ts * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`).join('\n');
+            div.insertAdjacentHTML('beforeend', `<div class="msg-reactions" title="${escapeHTML(tip)}">${Object.entries(counts).map(([e, n]) => `<span>${escapeHTML(e)}${n > 1 ? ' ' + n : ''}</span>`).join('')}</div>`);
+            div.classList.add('has-reactions');
+        }
         if (currentGroup) currentGroup.appendChild(div);
     });
 
     if(currentGroup) container.appendChild(currentGroup);
+    markers.forEach(mk => { const holder = document.createElement('div'); holder.innerHTML = markerHtml(mk); container.appendChild(holder.firstChild); });
 }
 
 function scrollToBottom(behavior = 'auto') {
