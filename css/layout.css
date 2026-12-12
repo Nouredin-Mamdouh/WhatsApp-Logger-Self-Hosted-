@@ -212,3 +212,14 @@ audio.msg-media { width: 260px; max-width: 100%; }
 .msg-reactions { position: absolute; bottom: -14px; display: flex; gap: 2px; background: var(--md-sys-color-surface, #fff); border-radius: 12px; padding: 1px 6px; font-size: 13px; box-shadow: 0 1px 3px rgba(0,0,0,.2); cursor: default; }
 .msg-in .msg-reactions { left: 10px; }
 .msg-out .msg-reactions { right: 10px; }
+
+/* Reply quote box, WhatsApp style (added) */
+.msg-quote { background: rgba(0,0,0,.06); border-left: 4px solid #06cf9c; border-radius: 8px; padding: 5px 9px; margin: 2px 0 6px; cursor: pointer; max-width: 100%; overflow: hidden; }
+.msg-out .msg-quote { background: rgba(0,0,0,.08); }
+.msg-quote.q-me { border-left-color: #53bdeb; }
+.msg-quote .q-name { font-size: 12.5px; font-weight: 600; color: #06a77d; }
+.msg-quote.q-me .q-name { color: #2b9ed6; }
+.msg-quote .q-text { font-size: 13px; opacity: .8; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+.msg-sender-phone { font-weight: 400; opacity: .6; margin-left: 10px; font-size: 12px; }
+.msg-bubble.flash { animation: msgflash 1.6s ease; }
+@keyframes msgflash { 0%, 60% { box-shadow: 0 0 0 4px rgba(6,207,156,.55); } 100% { box-shadow: none; } }

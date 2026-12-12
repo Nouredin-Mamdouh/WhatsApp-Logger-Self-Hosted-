@@ -878,6 +878,30 @@ async function startWhatsApp() {
                     id: msg.key.id
                 };
                 if (described.viewOnce) data.viewOnce = true;
+                // Group sender details (for "~ Name  +number" like WhatsApp)
+                if (remoteJid.endsWith('@g.us') && !isFromMe) {
+                    if (msg.key.participant) data.senderJid = msg.key.participant;
+                    const pn = [msg.key.participantAlt, msg.key.participantPn, msg.key.participant].find(j => j && String(j).endsWith('@s.whatsapp.net'));
+                    if (pn) data.senderPhone = String(pn).split('@')[0].split(':')[0];
+                }
+                // Replies: keep what was replied to (who + text), like WhatsApp's quote box
+                try {
+                    const content = unwrap(msg.message).content || {};
+                    let ci = null;
+                    for (const v of Object.values(content)) { if (v && typeof v === 'object' && v.contextInfo && v.contextInfo.stanzaId) { ci = v.contextInfo; break; } }
+                    if (ci) {
+                        const me = [sock?.user?.id, sock?.user?.lid].filter(Boolean).map(j => String(j).split(':')[0].split('@')[0]);
+                        const qp = ci.participant || ci.remoteJid || '';
+                        const qFromMe = qp ? me.includes(String(qp).split(':')[0].split('@')[0]) : false;
+                        let qText = '';
+                        try { qText = describeMessage(ci.quotedMessage || {})?.text || ''; } catch (e) {}
+                        const orig = findMessageAnywhere(ci.stanzaId);
+                        if (!qText && orig) qText = orig.msg.text || '';
+                        let qName = qFromMe ? 'You' : (orig?.msg?.senderName && !['Unknown', 'Me'].includes(orig.msg.senderName) ? orig.msg.senderName : '');
+                        if (!qName && !qFromMe) { const c = chatsCache.get(qp) || (remoteJid.endsWith('@g.us') ? null : chatsCache.get(remoteJid)); qName = c?.savedName || c?.displayName || c?.pushName || ''; }
+                        data.quote = { id: ci.stanzaId, text: String(qText).slice(0, 500), name: qName || null, fromMe: qFromMe || (orig ? !!orig.msg.fromMe : false), jid: qp || null };
+                    }
+                } catch (e) { /* ignore */ }
                 if (isFromMe) data.status = Math.max(2, typeof msg.status === 'string' ? (STATUS_NAMES[msg.status] || 2) : Number(msg.status || 2));
                 if (secretB64) data.ms = secretB64;
                 data.sa = authorIds(msg.key);

@@ -139,7 +139,15 @@ function renderMsgs(map) {
         const callIcon = m.type === 'call' ? callIconHtml(m) : '';
         const ticks = (m.fromMe && m.type !== 'call') ? tickHtml(m) : '';
 
-        div.innerHTML = `${showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}</div>` : ''}${deletedLabel}${mediaHtml}${m.type === 'call' ? callCardHtml(m) : `<div class="msg-text">${formattedText || 'Media'}</div>`}${editsHtml}<div class="msg-meta">${m.type === 'call' && m.callEnd && m.callDuration ? '' : ''}${m.starred ? '<span class="material-symbols-rounded msg-star">star</span>' : ''}${m.edits && m.edits.length ? '<span class="msg-edited-tag">Edited</span>' : ''}${date.toLocaleTimeString([], timeFmt)}${ticks}</div>`;
+        let quoteHtml = '';
+        if (m.quote && m.quote.id) {
+            const qOrig = currentMessages.find(x => x.id === m.quote.id);
+            const qName = m.quote.fromMe ? 'You' : (m.quote.name || (qOrig && qOrig.senderName && qOrig.senderName !== 'Unknown' && qOrig.senderName !== 'Me' ? qOrig.senderName : (isCurrentChatGroup ? 'Someone' : document.getElementById('headerName').innerText)));
+            const qText = (m.quote.text || (qOrig ? qOrig.text : '') || 'Message').replace(/\[--- (.*?) ---\]/g, '$1');
+            quoteHtml = `<div class="msg-quote ${m.quote.fromMe ? 'q-me' : ''}" data-qid="${escapeHTML(m.quote.id)}"><div class="q-name">${escapeHTML(qName)}</div><div class="q-text">${escapeHTML(qText)}</div></div>`;
+        }
+        const senderLine = showSenderName ? `<div class="msg-sender">${escapeHTML(m.senderName)}${m.senderPhone ? `<span class="msg-sender-phone">+${escapeHTML(m.senderPhone)}</span>` : ''}</div>` : '';
+        div.innerHTML = `${senderLine}${quoteHtml}${deletedLabel}${mediaHtml}${m.type === 'call' ? callCardHtml(m) : `<div class="msg-text">${formattedText || 'Media'}</div>`}${editsHtml}<div class="msg-meta">${m.type === 'call' && m.callEnd && m.callDuration ? '' : ''}${m.starred ? '<span class="material-symbols-rounded msg-star">star</span>' : ''}${m.edits && m.edits.length ? '<span class="msg-edited-tag">Edited</span>' : ''}${date.toLocaleTimeString([], timeFmt)}${ticks}</div>`;
         // Reactions under the bubble
         const rx = Object.values(m.reactions || {}).filter(r => r.emoji);
         if (rx.length) {
@@ -260,3 +268,12 @@ function callCardHtml(m) {
     return `<div class="call-card ${missed ? 'missed' : ''}"><div class="call-card-icon"><span class="material-symbols-rounded">${icon}</span></div>
         <div class="call-card-text"><div class="call-card-title">${title}</div><div class="call-card-sub">${sub}${span ? ' &middot; ' + span : ''}</div></div></div>`;
 }
+
+/* Tap a quote to jump to the original message */
+document.getElementById('messagesContainer').addEventListener('click', e => {
+    const q = e.target.closest('.msg-quote');
+    if (!q || (typeof selectedMsgIds !== 'undefined' && selectedMsgIds.size)) return;
+    const target = document.querySelector(`.msg-bubble[data-mid="${CSS.escape(q.dataset.qid)}"]`);
+    if (target) { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); target.classList.add('flash'); setTimeout(() => target.classList.remove('flash'), 1600); }
+    else if (typeof showToast === 'function') showToast('Original message was sent before the logger started');
+});
