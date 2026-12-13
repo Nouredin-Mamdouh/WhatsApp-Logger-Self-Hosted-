@@ -320,3 +320,55 @@ function showSelfActivityInfo(e) {
     ov.addEventListener('click', ev => { if (ev.target === ov || ev.target.closest('.msg-info-head button')) ov.remove(); });
     document.body.appendChild(ov);
 }
+
+/* ---- Export contacts / group members as CSV (added). Runs in the browser only. ---- */
+function _csvCell(v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function _downloadCsv(name, rows) {
+    const csv = '\ufeff' + rows.map(r => r.map(_csvCell).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+function exportContactsCsv() {
+    const seen = new Map();
+    rawChatsMap.forEach((c, id) => {
+        if (id.endsWith('@g.us') || id.endsWith('@newsletter') || id.endsWith('@broadcast')) return;
+        const phone = c.phoneNumber || (id.endsWith('@s.whatsapp.net') ? id.split('@')[0] : '');
+        const key = phone || id;
+        const prev = seen.get(key) || {};
+        seen.set(key, {
+            name: prev.name || c.savedName || c.customName || '',
+            whatsappName: prev.whatsappName || c.pushName || (c.notifyOnly ? c.displayName : '') || '',
+            phone: phone ? '+' + phone : (prev.phone || ''),
+            username: prev.username || (c.username ? '@' + String(c.username).replace(/^@/, '') : ''),
+            blocked: prev.blocked || !!c.blocked
+        });
+    });
+    const rows = [['Saved name', 'WhatsApp name', 'Phone', 'Username', 'Blocked by you']];
+    [...seen.values()].filter(r => r.phone || r.name).sort((a, b) => (a.name || a.whatsappName || 'zzz').localeCompare(b.name || b.whatsappName || 'zzz'))
+        .forEach(r => rows.push([r.name, r.whatsappName, r.phone, r.username, r.blocked ? 'yes' : '']));
+    _downloadCsv(`whatsapp-contacts-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    if (typeof showToast === 'function') showToast(`Exported ${rows.length - 1} contacts`);
+}
+async function exportGroupMembersCsv() {
+    const rows = [['Group', 'Archived', 'Member name', 'Phone', 'Last message seen']];
+    const groups = [...rawChatsMap.values()].filter(c => String(c.id).endsWith('@g.us'));
+    groups.sort((a, b) => (b.archived ? 1 : 0) - (a.archived ? 1 : 0) || String(a.customName || a.displayName || '').localeCompare(String(b.customName || b.displayName || '')));
+    for (const g of groups) {
+        let msgs = [];
+        try { msgs = await getCachedMessages(g.id) || []; } catch (e) {}
+        const members = new Map();
+        msgs.forEach(m => {
+            if (m.fromMe || m.type === 'call') return;
+            const key = m.senderPhone || m.senderJid || m.senderName;
+            if (!key) return;
+            const prev = members.get(key);
+            if (!prev || (m.timestamp || 0) > prev.ts) members.set(key, { name: m.senderName && m.senderName !== 'Unknown' ? m.senderName : (prev?.name || ''), phone: m.senderPhone ? '+' + m.senderPhone : (prev?.phone || ''), ts: m.timestamp || 0 });
+        });
+        const gname = g.customName || g.displayName || g.id;
+        if (!members.size) rows.push([gname, g.archived ? 'yes' : '', '(no members seen yet)', '', '']);
+        [...members.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach(mb => rows.push([gname, g.archived ? 'yes' : '', mb.name, mb.phone, mb.ts ? new Date(mb.ts * 1000).toLocaleString() : '']));
+    }
+    _downloadCsv(`whatsapp-group-members-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    if (typeof showToast === 'function') showToast(`Exported ${groups.length} groups`);
+}

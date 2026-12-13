@@ -239,6 +239,11 @@
         </div>
         
         <div class="settings-content">
+            <div class="setting-section">
+                <div class="setting-title">Export</div>
+                <div class="setting-row"><div class="setting-label"><h4>Contacts (CSV)</h4><p>All saved contacts with numbers</p></div><button class="m3-btn filled" onclick="exportContactsCsv()">Download</button></div>
+                <div class="setting-row"><div class="setting-label"><h4>Group members (CSV)</h4><p>Everyone seen writing in each group (archived first)</p></div><button class="m3-btn filled" onclick="exportGroupMembersCsv()">Download</button></div>
+            </div>
             <div id="installAppSection" class="install-card hidden">
                 <div><h4>Install App</h4><p>Get the app for better experience</p></div>
                 <button class="m3-btn filled" onclick="installPWA()">Install</button>
