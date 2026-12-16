@@ -2,7 +2,7 @@ const express = require('express');
 const { db, col } = require('../firebase');
 const { chatsCache, messagesCache, isCacheReady, upsertChat, upsertMessage, getStats, pub, renamedSince } = require('../cache');
 const { VERSION } = require('../config');
-const { getIsConnected, getAvatar, getContactAbout, getGroupInfo, subscribePresence, getPresence } = require('../whatsapp');
+const { getIsConnected, getAvatar, getContactAbout, getGroupInfo, subscribePresence, getPresence } = require('../connector');
 const { clients, enforceConnectionCeiling } = require('../sseManager');
 const { verifyApiToken } = require('../auth');
 

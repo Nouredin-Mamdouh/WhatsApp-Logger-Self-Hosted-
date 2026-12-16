@@ -3,13 +3,13 @@ require('./src/logger').install();
 const express = require('express');
 const { PORT, ALLOWED_ORIGINS } = require('./src/config');
 const { warmCache } = require('./src/cache');
-const { startWhatsApp } = require('./src/whatsapp');
+const connector = require('./src/connector');
 const { startHeartbeat } = require('./src/sseManager');
 
 const authRoutes = require('./src/routes/auth');
 const apiRoutes = require('./src/routes/api');
 const logsRoutes = require('./src/routes/logs');
-const statusRoutes = require('./src/routes/status');
+const statusRoutes = process.env.LOGGER_TYPE === 'telegram' ? require('./src/routes/telegram') : require('./src/routes/status');
 
 // Initialize Express
 const app = express();
@@ -57,6 +57,6 @@ app.use(statusRoutes);
 // --- START SERVER ---
 app.listen(PORT, () => {
     warmCache();
-    startWhatsApp();
+    connector.start();
     console.log(`Server running on port ${PORT}`);
 });
