@@ -110,6 +110,7 @@ async function validateSession() {
 }
 
 async function startAppSync() {
+    if (typeof renderAccountSwitcher === 'function') renderAccountSwitcher();
     if (!(await validateSession())) return;
     loadChats();
     connectGlobalSyncStream();

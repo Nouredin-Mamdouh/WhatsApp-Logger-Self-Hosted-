@@ -1,5 +1,5 @@
 const express = require('express');
-const { db } = require('../firebase');
+const { db, col } = require('../firebase');
 const { chatsCache, messagesCache, isCacheReady, upsertChat, upsertMessage, getStats, pub, renamedSince } = require('../cache');
 const { VERSION } = require('../config');
 const { getIsConnected, getAvatar, getContactAbout, getGroupInfo, subscribePresence, getPresence } = require('../whatsapp');
@@ -102,7 +102,7 @@ router.get('/api/calls', verifyApiToken, (req, res) => {
 // Stored photo / voice note / sticker for one message (added)
 router.get('/api/media/:id', verifyApiToken, async (req, res) => {
     try {
-        const snap = await db.collection('media').doc(String(req.params.id)).get();
+        const snap = await col('media').doc(String(req.params.id)).get();
         if (!snap.exists) return res.status(404).json({ error: 'No media stored for this message' });
         const m = snap.data();
         res.set('Content-Type', m.mime || 'application/octet-stream');

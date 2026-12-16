@@ -223,3 +223,18 @@ audio.msg-media { width: 260px; max-width: 100%; }
 .msg-sender-phone { font-weight: 400; opacity: .6; margin-left: 10px; font-size: 12px; }
 .msg-bubble.flash { animation: msgflash 1.6s ease; }
 @keyframes msgflash { 0%, 60% { box-shadow: 0 0 0 4px rgba(6,207,156,.55); } 100% { box-shadow: none; } }
+
+/* ---- Account switcher (added) ---- */
+.account-switcher { display: flex; gap: 6px; padding: 0 12px 8px; overflow-x: auto; }
+.acct-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 100px; border: 1px solid var(--md-sys-color-outline-variant, rgba(127,127,127,.3)); background: var(--md-sys-color-surface-container, transparent); color: var(--md-sys-color-on-surface-variant); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; position: relative; font-family: inherit; }
+.acct-chip:hover { background: var(--md-sys-color-surface-container-high); }
+.acct-chip.active { background: #25d366; color: #0b141a; border-color: #25d366; }
+.acct-chip .material-symbols-rounded { font-size: 17px; }
+.acct-chip .acct-dot { width: 7px; height: 7px; border-radius: 50%; background: #e67e22; }
+/* accounts settings rows */
+.acct-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(127,127,127,.12); }
+.acct-row > .material-symbols-rounded { color: var(--md-sys-color-primary); }
+.acct-row-main { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.acct-input { width: 100%; background: var(--md-sys-color-surface-container-high, rgba(127,127,127,.1)); border: 1px solid transparent; border-radius: 8px; padding: 6px 9px; font-size: 13px; color: var(--md-sys-color-on-surface); font-family: inherit; }
+.acct-input.small { font-size: 12px; opacity: .85; }
+.acct-input:focus { border-color: #25d366; outline: none; }

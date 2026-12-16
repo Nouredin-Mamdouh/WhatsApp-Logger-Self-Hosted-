@@ -6,7 +6,7 @@ const {
     Browsers,
     downloadMediaMessage
 } = require('@whiskeysockets/baileys');
-const { db } = require('./firebase');
+const { db, col, colName } = require('./firebase');
 const { useFirestoreAuthState } = require('./authState');
 const { upsertChat, upsertMessage, markMessageDeleted, editMessage, isQuotaError, isCacheReady, chatsCache, messagesCache } = require('./cache');
 const { describeMessage, extractEdit, extractRevoke, unwrap } = require('./messageParser');
@@ -211,7 +211,7 @@ async function saveMedia(msg, type, chatId) {
         const mime = mediaMime(msg, type);
         const b64 = buf.toString('base64');
         const parts = Math.ceil(b64.length / CHUNK_CHARS);
-        const ref = db.collection('media').doc(msg.key.id);
+        const ref = col('media').doc(msg.key.id);
         // Large files are split across sub-documents media/{id}/parts/{n}
         for (let i = 0; i < parts; i++) {
             await ref.collection('parts').doc(String(i)).set({ data: b64.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS) });
@@ -408,7 +408,7 @@ async function startWhatsApp() {
 
     let authResult;
     try {
-        authResult = await useFirestoreAuthState(db, 'auth_store');
+        authResult = await useFirestoreAuthState(db, colName('auth_store'));
     } catch (err) {
         consecutiveAuthFailures++;
         const backoff = isQuotaError(err) ? 30 * 60 * 1000 : Math.min(5000 * Math.pow(2, consecutiveAuthFailures), 300000); // cap 5 min (30 min on quota errors)
@@ -940,9 +940,9 @@ async function relog() {
         if (oldAuth) {
             await oldAuth.clearAll();
         } else {
-            const col = db.collection('auth_store');
+            const legacyAuth = colName('auth_store'); const authCol = db.collection(legacyAuth);
             const batch = db.batch();
-            const snap = await col.get();
+            const snap = await authCol.get();
             snap.forEach(d => batch.delete(d.ref));
             await batch.commit();
         }
@@ -1019,7 +1019,7 @@ async function pumpAvatars() {
                 }
             } catch (e) { /* no picture, hidden by privacy, or not allowed */ }
             avatarMem.set(jid, rec);
-            try { await db.collection('avatars').doc(jid.replace(/\//g, '_')).set(rec); } catch (e) {}
+            try { await col('avatars').doc(jid.replace(/\//g, '_')).set(rec); } catch (e) {}
             resolve(rec);
             await new Promise(r => setTimeout(r, 1500));
         }
@@ -1031,7 +1031,7 @@ async function getAvatar(jid, full) {
     let rec = avatarMem.get(jid);
     if (fresh(rec)) return rec;
     try {
-        const snap = await db.collection('avatars').doc(jid.replace(/\//g, '_')).get();
+        const snap = await col('avatars').doc(jid.replace(/\//g, '_')).get();
         if (snap.exists && fresh(snap.data())) { avatarMem.set(jid, snap.data()); return snap.data(); }
     } catch (e) {}
     if (avatarQueue.length > 300) return rec || null;
@@ -1057,7 +1057,7 @@ function labelSelfChat() {
 // Unread counts from before group read-receipts were handled can be stale: reset them once
 async function resetStaleUnreadOnce() {
     try {
-        const ref = db.collection('meta').doc('unreadReset');
+        const ref = col('meta').doc('unreadReset');
         const snap = await ref.get();
         if (snap.exists && snap.data().v >= 1) return;
         let n = 0;

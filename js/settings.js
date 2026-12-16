@@ -96,10 +96,15 @@ async function attemptLogin() {
         const data = await response.json();
         if(data.success && data.token) {
             localStorage.setItem('wp_api_token', data.token);
-            
+            // remember credentials in memory only, so every account signs in without re-typing
+            _sessionUsername = document.getElementById('username').value || 'nouredin';
+            _sessionPassword = document.getElementById('password').value || '';
+            setToken(currentAccountId, data.token);
+            warmAllTokens();   // background-login to the other accounts
+
             if(document.getElementById('rememberMe').checked) localStorage.setItem('wp_auth_expiry', Date.now() + (3 * 24 * 60 * 60 * 1000));
             else localStorage.setItem('wp_auth_expiry', Date.now() + (1 * 60 * 60 * 1000));
-            
+
             revealApp();
         } else { const bad = new Error(); bad.serverMsg = data.error; throw bad; }
     } catch (e) { err.textContent = e.serverMsg || 'Invalid Credentials'; err.style.opacity = '1'; btn.classList.remove('loading'); btn.disabled = false; }
@@ -114,9 +119,10 @@ function revealApp() {
      }, 400);
 }
 
-function openSettings() { 
-    document.getElementById('settingsSidebar').classList.add('active'); 
+function openSettings() {
+    document.getElementById('settingsSidebar').classList.add('active');
     calculateLocalStorageUsage();
+    if (typeof renderAccountsSettings === 'function') renderAccountsSettings();
 }
 
 function closeSettingsSidebar() {

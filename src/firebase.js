@@ -22,4 +22,13 @@ const db = admin.firestore();
 // An undefined field would make a whole batch fail; drop such fields instead
 db.settings({ ignoreUndefinedProperties: true });
 
-module.exports = { admin, db };
+// --- MULTI-ACCOUNT NAMESPACING ---------------------------------------------
+// One codebase can run as several independent loggers (e.g. a 2nd WhatsApp
+// number) in the SAME Firebase project. Set SOURCE_ID per Render service and
+// every top-level collection is prefixed, so the accounts never mix.
+// SOURCE_ID unset => no prefix => identical to the original single account.
+const SOURCE_ID = (process.env.SOURCE_ID || '').trim().replace(/[^a-zA-Z0-9]/g, '');
+function colName(name) { return SOURCE_ID ? `${SOURCE_ID}_${name}` : name; }
+function col(name) { return db.collection(colName(name)); }
+
+module.exports = { admin, db, col, colName, SOURCE_ID };

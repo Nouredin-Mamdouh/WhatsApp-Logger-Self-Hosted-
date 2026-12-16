@@ -161,6 +161,7 @@
                     <button class="icon-btn ripple-surface" onclick="openSettings()" title="Settings"><span class="material-symbols-rounded">settings</span></button>
                 </div>
             </div>
+            <div id="accountSwitcher" class="account-switcher" style="display:none"></div>
             <div class="search-container">
                 <div class="search-bar">
                     <span class="material-symbols-rounded" style="color: var(--md-sys-color-on-surface-variant);">search</span>
@@ -239,6 +240,11 @@
         </div>
         
         <div class="settings-content">
+            <div class="setting-section">
+                <div class="setting-title">Accounts</div>
+                <p style="font-size:12.5px; opacity:.7; margin:0 0 10px">Switch between them from the top of the chat list. One login covers all.</p>
+                <div id="accountsList"></div>
+            </div>
             <div class="setting-section">
                 <div class="setting-title">Export</div>
                 <div class="setting-row"><div class="setting-label"><h4>Contacts (CSV)</h4><p>All saved contacts with numbers</p></div><button class="m3-btn filled" onclick="exportContactsCsv()">Download</button></div>

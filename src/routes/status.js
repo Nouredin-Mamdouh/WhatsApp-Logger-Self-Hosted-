@@ -1,3 +1,4 @@
+const { col } = require('../firebase');
 const express = require('express');
 const QRCode = require('qrcode');
 const { checkAuth } = require('../auth');
@@ -17,7 +18,7 @@ async function hasLegacyAuth() {
     if (legacyCache.value === false) return false;
     if (legacyCache.value === true && Date.now() - legacyCache.at < 10 * 60 * 1000) return true;
     try {
-        const snap = await db.collection('whatsapp_auth').limit(1).get();
+        const snap = await col('whatsapp_auth').limit(1).get();
         legacyCache = { value: !snap.empty, at: Date.now() };
         return !snap.empty;
     } catch (e) {
@@ -79,9 +80,9 @@ router.post('/pair', express.urlencoded({ extended: false }), express.json(), as
 router.post('/cleanup-legacy', async (req, res) => {
     let n = 0;
     try {
-        const col = db.collection('whatsapp_auth');
+        const waCol = col('whatsapp_auth');
         for (;;) {
-            const refs = await col.listDocuments();
+            const refs = await waCol.listDocuments();
             if (!refs.length) break;
             for (let i = 0; i < refs.length; i += 400) {
                 const batch = db.batch();

@@ -1,6 +1,6 @@
 const zlib = require('zlib');
 const fs = require('fs');
-const { db } = require('./firebase');
+const { db, col } = require('./firebase');
 const { EXCLUDED_JIDS } = require('./config');
 const { clients } = require('./sseManager');
 
@@ -16,7 +16,7 @@ const { clients } = require('./sseManager');
 //    queue (also mirrored to disk) and are retried until they go through.
 // ---------------------------------------------------------------------------
 
-const SNAP_COLLECTION = 'CacheSnapshot';
+const SNAP_COLLECTION = 'CacheSnapshot';   // prefixed per account via col()
 const PART_BYTES = 800 * 1024;          // Firestore documents max out at 1 MiB
 const SNAPSHOT_EVERY_MS = 10 * 60 * 1000;
 const PARTS_PER_COMMIT = 6;            // keep each commit well under Firestore's 10 MiB request limit
@@ -166,7 +166,7 @@ function enqueue(key, path, data) {
 
 function refFor(path) {
     // [ 'Chats', id ] or [ 'Chats', id, 'Messages', msgId ]
-    let ref = db.collection(path[0]).doc(path[1]);
+    let ref = col(path[0]).doc(path[1]);
     if (path.length === 4) ref = ref.collection(path[2]).doc(path[3]);
     return ref;
 }
@@ -349,17 +349,17 @@ async function saveSnapshot() {
         const { parts, bytes } = buildSnapshotParts();
         // New parts get a fresh id prefix, so a half-finished save can never mix with the old snapshot.
         const stamp = Date.now().toString(36);
-        const col = db.collection(SNAP_COLLECTION);
+        const snapCol = col(SNAP_COLLECTION);
 
         for (let i = 0; i < parts.length; i += PARTS_PER_COMMIT) {
             const batch = db.batch();
-            parts.slice(i, i + PARTS_PER_COMMIT).forEach((buf, j) => batch.set(col.doc(`s${stamp}_p${i + j}`), { data: buf }));
+            parts.slice(i, i + PARTS_PER_COMMIT).forEach((buf, j) => batch.set(snapCol.doc(`s${stamp}_p${i + j}`), { data: buf }));
             await batch.commit();
         }
 
         // The meta document switches readers to the new parts in a single write
         const oldStamp = knownStamp, oldParts = knownParts;
-        await col.doc('meta').set({
+        await snapCol.doc('meta').set({
             stamp,
             parts: parts.length,
             savedAt: Math.floor(Date.now() / 1000),
@@ -376,7 +376,7 @@ async function saveSnapshot() {
         if (oldStamp !== null && oldStamp !== stamp) {
             try {
                 const del = db.batch();
-                for (let i = 0; i < oldParts; i++) del.delete(col.doc(oldStamp ? `s${oldStamp}_p${i}` : `p${i}`));
+                for (let i = 0; i < oldParts; i++) del.delete(snapCol.doc(oldStamp ? `s${oldStamp}_p${i}` : `p${i}`));
                 await del.commit();
             } catch (e) {}
         }
@@ -403,7 +403,7 @@ function absorb(chats, messages) {
 }
 
 async function loadSnapshot() {
-    const metaSnap = await db.collection(SNAP_COLLECTION).doc('meta').get();   // 1 read
+    const metaSnap = await col(SNAP_COLLECTION).doc('meta').get();   // 1 read
     if (!metaSnap.exists) return null;
     const meta = metaSnap.data();
     knownParts = meta.parts || 0;
@@ -412,7 +412,7 @@ async function loadSnapshot() {
         const bufs = [];
         for (let i = 0; i < meta.parts; i++) {
             const id = meta.stamp ? `s${meta.stamp}_p${i}` : `p${i}`;
-            const part = await db.collection(SNAP_COLLECTION).doc(id).get();   // 1 read each
+            const part = await col(SNAP_COLLECTION).doc(id).get();   // 1 read each
             if (!part.exists) throw new SnapshotCorrupt(`snapshot part ${i} missing`);
             bufs.push(part.data().data);   // Buffer
         }
@@ -433,7 +433,7 @@ class SnapshotCorrupt extends Error {}
 async function loadEverything() {
     console.log("System: No snapshot found. Doing the one-time full read from Firestore...");
     const chats = [];
-    (await db.collection('Chats').get()).forEach(doc => chats.push({ id: doc.id, ...doc.data() }));
+    (await col('Chats').get()).forEach(doc => chats.push({ id: doc.id, ...doc.data() }));
     const messages = {};
     (await db.collectionGroup('Messages').get()).forEach(doc => {
         const chatId = doc.ref.parent.parent.id;
@@ -453,7 +453,7 @@ async function catchUp(meta) {
             (messages[chatId] = messages[chatId] || []).push(doc.data());
         });
         const chats = [];
-        (await db.collection('Chats').where('lastActive', '>', meta.maxTs || 0).get())
+        (await col('Chats').where('lastActive', '>', meta.maxTs || 0).get())
             .forEach(doc => chats.push({ id: doc.id, ...doc.data() }));
         absorb(chats, messages);
         if (msgs.size) dirty = true;

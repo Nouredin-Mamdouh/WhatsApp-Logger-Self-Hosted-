@@ -1,5 +1,6 @@
-const DB_NAME = 'WPLoggerDB';
-const DB_VERSION = 2; 
+// Each account keeps its own local cache so they never mix.
+function currentDbName() { return 'WPLoggerDB_' + (typeof currentAccountId !== 'undefined' ? currentAccountId : 'wa1'); }
+const DB_VERSION = 2;
 let dbInstance = null;
 let isIdbSupported = true;
 let maxCachedTimestamp = 0;
@@ -37,7 +38,7 @@ function initIndexedDB() {
         }, 3000);
 
         try {
-            const req = indexedDB.open(DB_NAME, DB_VERSION);
+            const req = indexedDB.open(currentDbName(), DB_VERSION);
             req.onupgradeneeded = (e) => {
                 const database = e.target.result;
                 if (!database.objectStoreNames.contains('messages')) {
